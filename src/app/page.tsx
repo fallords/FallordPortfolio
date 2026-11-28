@@ -7,7 +7,7 @@ import Writing from "@/components/Writing";
 import Contact from "@/components/Contact";
 import Footer from "@/components/Footer";
 import SmoothScroll from "@/components/SmoothScroll";
-import Section from "@/components/Section";
+import World from "@/components/World";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import FallbackNotice from "@/components/FallbackNotice";
 
@@ -16,24 +16,26 @@ export default function Home() {
         <>
             <main className="page-main">
                 <SmoothScroll />
+                {/* One 3D world behind every section after the hero; each block marked data-world is a station in it. */}
+                <World />
                 <Hero />
                 <Works />
                 <Experience />
                 {/* The two sections run in the browser; if one fails, it says so in its place and the rest stays. */}
                 <ErrorBoundary
                     fallback={
-                        <Section id="about" index="03" title="What I do">
+                        <section id="about" className="shell py-16">
                             <FallbackNotice message="This section couldn’t be shown just now." />
-                        </Section>
+                        </section>
                     }
                 >
                     <About />
                 </ErrorBoundary>
                 <ErrorBoundary
                     fallback={
-                        <Section id="certificates" index="04" title="Certificates">
+                        <section id="certificates" className="shell py-16">
                             <FallbackNotice message="The certificates couldn’t be shown just now." />
-                        </Section>
+                        </section>
                     }
                 >
                     <Certifications />

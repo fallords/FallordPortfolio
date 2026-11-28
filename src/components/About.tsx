@@ -1,6 +1,3 @@
-import Section from "./Section";
-import MultiView from "./MultiView";
-import "./bento.css";
 
 /*
  * Each capability carries the tools it is done with, so there is no separate
@@ -56,41 +53,27 @@ const services: { title: string; desc: string; tools: string[]; work: [string, s
     },
 ];
 
-/* The 3D object that stands for each capability (three/models.ts), in the same order. */
-const MODEL = ["code", "design", "systems", "ai", "hardware"] as const;
-
-/* The grid's shape on a wide screen: Code wide on the first row beside Design, the other three under them. */
-const SPAN = ["lg:col-span-4", "lg:col-span-2", "lg:col-span-2", "lg:col-span-2", "lg:col-span-2"];
-
 /**
- * Five capabilities as a bento grid, the way product launch pages lay out features: each card has its own object
- * turning in 3D (one canvas over the whole grid, MultiView), which spins up and leans to the pointer while the card
- * is pointed at; under it what it is, where it was done and the tools. Cards rise in as the grid comes up.
+ * What I do, as one station of the 3D world (World.tsx): the five capabilities turning in a ring beside the words,
+ * and each set large in a list: what it is, where it was done, the tools.
  */
 export default function About() {
     return (
-        <Section id="about" index="03" title="What I do" meta={`${services.length} areas`} wide>
-            <div className="relative grid gap-3 md:grid-cols-2 lg:grid-cols-6">
-                {services.map((service, i) => (
-                    <article key={service.title} data-view-card={i} className={`bento-card viewport enter-rise ${SPAN[i]}`}>
-                        <div aria-hidden="true" data-view={i} className={`bento-art ${i === 0 ? "bento-art-wide" : ""}`} />
-                        <div className="bento-text">
-                            <p aria-hidden="true" className="label text-[var(--accent)]">
-                                {String(i + 1).padStart(2, "0")}
-                            </p>
-                            <h3 className="display mt-1 text-[1.75rem] leading-[1] text-[var(--fg)]">{service.title}</h3>
-                            <p className="mt-3 text-pretty text-sm leading-relaxed text-[var(--fg-soft)]">{service.desc}</p>
-                            <p className="mt-3 text-pretty text-[13px] leading-relaxed text-[var(--fg-muted)]">
-                                <span className="text-[var(--fg-dim)]">Done in </span>
-                                {service.work.map(([name]) => name).join(", ")}
-                            </p>
-                            {/* Non-breaking spaces keep each tool's name whole ("Tailwind CSS"). */}
-                            <p className="label mt-4 text-[var(--fg-dim)]">{service.tools.map((tool) => tool.replaceAll(" ", " ")).join(" · ")}</p>
-                        </div>
-                    </article>
-                ))}
-                <MultiView models={[...MODEL]} />
+        <section id="about" aria-label="What I do" className="w-section shell">
+            <div data-world="capabilities" data-side="left" data-label="CAPABILITIES" data-name={`${services.length} AREAS`} data-meta={"CODE · DESIGN · SYSTEMS\nAI · HARDWARE"} className="w-block">
+                <div className="w-text">
+                    <p className="w-kicker label">What I do · {services.length} areas</p>
+                    <h2 className="w-title display mt-4">From the screen down to the board</h2>
+                    <ul className="w-list">
+                        {services.map((service) => (
+                            <li key={service.title}>
+                                <span className="w-list-head">{service.title}</span>
+                                <span className="w-list-note">{service.desc}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             </div>
-        </Section>
+        </section>
     );
 }

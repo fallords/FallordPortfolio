@@ -1,8 +1,4 @@
-import { Fragment } from "react";
 import Link from "next/link";
-import Section from "./Section";
-import { Chars } from "./motion/Split";
-import Showcase from "./Showcase";
 
 /*
  * Only real work belongs here: the two apps are live, and the wearable was
@@ -30,7 +26,7 @@ type Project = {
     title: string;
     subtitle: string;
     description: string;
-    /** Its machine in 3D (three/models.ts). */
+    /** The form its station of the 3D world takes (World.tsx, FORMS). */
     machine: "cv" | "sera" | "wearable";
     href: string;
     /** What the button says; an external link gets ↗, a page of this site →. */
@@ -139,95 +135,56 @@ const projects: Project[] = [
     },
 ];
 
-/* The words beside a machine. A keyed fragment: the stage staggers its children in one by one. */
-function words(project: Project, index: number) {
-    const external = project.href.startsWith("http");
-    return (
-        <Fragment key="text">
-            {/* "active": these come in each time the stage brings the project on (WorkStage). */}
-            <p data-decode="active" className="label text-[var(--fg-dim)]">
-                Project {index + 1} of {projects.length}
-            </p>
-            <h3 data-flicker="active" className="display mt-2.5 min-w-0 text-[2.25rem] text-[var(--fg)] wrap-anywhere lg:text-5xl">
-                <Chars text={project.title} />
-            </h3>
-            <p className="mt-2 text-sm text-[var(--fg-soft)] md:text-base">{project.subtitle}</p>
-            <p data-shuffle="active" className="mt-4 text-pretty text-[15px] leading-relaxed text-[var(--fg-soft)] md:text-base">
-                {project.description}
-            </p>
-
-            {/* Non-breaking spaces keep each tool's name whole ("Tailwind CSS") and tie each dot to the name before it. */}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                <p className="label min-w-0 flex-1 basis-48 text-pretty leading-relaxed text-[var(--fg-muted)]">
-                    {project.stack.map((tool) => tool.replaceAll(" ", " ")).join(" · ")}
-                </p>
-                {external ? (
-                    <a href={project.href} target="_blank" rel="noopener noreferrer" className="action shrink-0" data-cursor="Open">
-                        {project.action} ↗
-                    </a>
-                ) : (
-                    <Link href={project.href} className="action shrink-0" data-cursor="Read">
-                        {project.action} →
-                    </Link>
-                )}
-            </div>
-        </Fragment>
-    );
-}
-
-/*
- * What the project does, as its own list: ruled rows under the words (showcase.css).
- */
-function features(project: Project) {
-    return (
-        <dl className="sc-list">
-            {project.features.map((f, i) => (
-                <div key={f.title}>
-                    <dt className="text-[var(--fg)]">
-                        <span aria-hidden="true" className="label sc-list-n">
-                            {String(i + 1).padStart(2, "0")}
-                        </span>
-                        {f.title}
-                    </dt>
-                    <dd className="text-[var(--fg-muted)]">
-                        <span data-shuffle="active">{f.desc}</span>
-                        {f.chain && (
-                            <span className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1.5 font-mono text-xs text-[var(--fg-soft)] sm:gap-x-1.5">
-                                {/* The arrow trails its model, so a wrapped line ends on → instead of starting with one. */}
-                                {f.chain.map((model, j) => (
-                                    <span key={model} className="flex items-center gap-1 sm:gap-1.5">
-                                        <span className="border border-[var(--rule-strong)] px-1 sm:px-1.5">{model}</span>
-                                        {j < f.chain!.length - 1 && <span aria-hidden="true" className="text-[var(--fg-faint)]">→</span>}
-                                    </span>
-                                ))}
-                            </span>
-                        )}
-                    </dd>
-                </div>
-            ))}
-        </dl>
-    );
-}
-
 /**
- * The projects, one at a time: its machine large in 3D, turning, and its words beside it (Showcase).
+ * The projects as stations of the 3D world (World.tsx): one block a screen tall each, its machine standing on the
+ * side across from its words (alternating), the camera gliding to it as the page scrolls. The words: which
+ * project, its name set huge, what it is, what it does, the stack and the way in.
  */
 export default function Works() {
     return (
-        <Section id="work" index="01" title="Work" meta={`${projects.length} projects`} wide>
-            <Showcase
-                label="Projects"
-                items={projects.map((project, index) => ({
-                    label: project.title,
-                    model: project.machine,
-                    body: (
-                        <>
-                            {words(project, index)}
-                            {features(project)}
-                        </>
-                    ),
-                }))}
-            />
-        </Section>
+        <section id="work" aria-label="Work" className="w-section shell">
+            {projects.map((project, index) => {
+                const external = project.href.startsWith("http");
+                return (
+                    <div
+                        key={project.title}
+                        data-world={project.machine}
+                        data-side={index % 2 ? "left" : "right"}
+                        data-label={`WORK_${String(index + 1).padStart(2, "0")}`}
+                        data-name={project.title.toUpperCase()}
+                        data-meta={`${project.year} · ${project.type.toUpperCase()}
+${project.live ? "LIVE · OPEN THE APP" : "READ THE CASE STUDY"}`}
+                        className="w-block"
+                    >
+                        <div className="w-text">
+                            <p className="w-kicker label">
+                                Work {String(index + 1).padStart(2, "0")} / {String(projects.length).padStart(2, "0")}
+                            </p>
+                            <h2 className="w-title display mt-4">{project.title}</h2>
+                            <p className="w-lead">
+                                <span className="text-[var(--fg)]">{project.subtitle}.</span> {project.description}
+                            </p>
+                            {/* What it does, by name only; the details are a click away. */}
+                            <p className="w-meta label">{project.features.map((f) => f.title).join(" · ")}</p>
+                            <div className="w-actions">
+                                {external ? (
+                                    <a href={project.href} target="_blank" rel="noopener noreferrer" className="action" data-solid data-cursor="Open">
+                                        {project.action} ↗
+                                    </a>
+                                ) : (
+                                    <Link href={project.href} className="action" data-solid data-cursor="Read">
+                                        {project.action} →
+                                    </Link>
+                                )}
+                                <p className="label text-[var(--fg-dim)]">
+                                    {project.year} · {project.type}
+                                    {project.live && <span className="ml-2 text-[var(--live)]">● Live</span>}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })}
+        </section>
     );
 }

@@ -3,7 +3,7 @@
  * of bottom-ruled fields with one filled action.
  */
 .contact-address {
-  font-size: clamp(1.75rem, 6vw, 6.5rem);
+  font-size: clamp(1.75rem, 3.4vw, 3.5rem);
   color: var(--accent);
   transition: opacity 180ms ease;
 }

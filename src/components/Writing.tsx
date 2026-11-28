@@ -1,8 +1,5 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import Section from "./Section";
-import MultiView from "./MultiView";
-import "./bento.css";
 import { essaysByYear, type Essay } from "@/content/writing";
 
 /**
@@ -54,7 +51,7 @@ export function Cover({ essay }: { essay: Essay }) {
 }
 const readLabel = (essay: Essay) => (essay.label === "Case study" ? "Read the case study" : "Read the essay");
 
-/* The 3D object that stands for each piece (three/models.ts): the thesis's wearable, the essay's door. */
+/* The form each piece's station of the 3D world takes (World.tsx, FORMS). */
 const MODEL: Record<string, "wearable" | "door"> = {
     "lora-emergency-alert-system": "wearable",
     "privacy-as-boundary-and-pretext": "door",
@@ -78,12 +75,12 @@ function PieceText({ essay }: { essay: Essay }) {
                     </Fragment>
                 ))}
             </p>
-            <h3 className="display mt-3 min-w-0 text-pretty text-[1.75rem] leading-[1.02] text-[var(--fg)] wrap-anywhere md:text-[clamp(2rem,3.2vw,3.25rem)]">
+            <h2 className="w-title w-title-long display mt-3 min-w-0 wrap-anywhere">
                 <Link href={href} className="transition-colors hover:text-[var(--accent)]">
                     {essay.title}
                 </Link>
-            </h3>
-            <p className="mt-4 max-w-[34rem] text-pretty text-[15px] leading-relaxed text-[var(--fg-soft)] md:text-base">{essay.summary}</p>
+            </h2>
+            <p className="w-lead">{essay.summary}</p>
             <p className="mt-6 flex items-center gap-x-5">
                 <Link href={href} aria-label={`${readLabel(essay)}: ${essay.title}`} className="action" data-solid>
                     {readLabel(essay)} →
@@ -105,34 +102,33 @@ function PieceText({ essay }: { essay: Essay }) {
 }
 
 /**
- * The pieces, newest first, as alcoves side by side, the way showrooms give each piece its own room: the thing it
- * is about turning in 3D above (one canvas for both, MultiView), spinning up while pointed at; the piece under it.
+ * The pieces as stations of the 3D world (World.tsx), newest first: one block each, the thing it is about (the
+ * thesis's wearable, the essay's door) beside the words, the camera gliding to it as the page scrolls.
  */
 export default function Writing() {
     if (essaysByYear.length === 0) return null;
-
     return (
-        <Section
-            id="writing"
-            index="05"
-            title="Writing"
-            meta={`${essaysByYear.length} pieces`}
-            intro="Longer pieces: my thesis project, written up as a case study, and an essay on something outside of code."
-            introClassName="hidden md:block"
-            wide
-        >
-            {/* One alcove per piece, side by side: the thing it is about turning in 3D above, the piece under it. */}
-            <div className="relative grid gap-4 md:grid-cols-2">
-                {essaysByYear.map((essay, i) => (
-                    <article key={essay.slug} data-view-card={i} className="alcove viewport enter-rise">
-                        <div aria-hidden="true" data-view={i} className="alcove-art" />
-                        <div className="alcove-text">
+        <section id="writing" aria-label="Writing" className="w-section shell">
+            {essaysByYear.map((essay, i) => (
+                <div
+                    key={essay.slug}
+                    data-world={MODEL[essay.slug] ?? "door"}
+                    data-side={i % 2 ? "left" : "right"}
+                    data-label={`WRITING_${String(i + 1).padStart(2, "0")}`}
+                    data-name={(essay.label ?? "Essay").toUpperCase()}
+                    data-meta={`${essay.year} · ${essay.readingTime.toUpperCase()} READ`}
+                    className="w-block"
+                >
+                    <div className="w-text">
+                        <p className="w-kicker label">
+                            Writing {String(i + 1).padStart(2, "0")} / {String(essaysByYear.length).padStart(2, "0")} · {essay.label ?? "Essay"}
+                        </p>
+                        <div className="mt-4">
                             <PieceText essay={essay} />
                         </div>
-                    </article>
-                ))}
-                <MultiView models={essaysByYear.map((essay) => MODEL[essay.slug] ?? "door")} />
-            </div>
-        </Section>
+                    </div>
+                </div>
+            ))}
+        </section>
     );
 }
