@@ -249,7 +249,7 @@ export function motes(mats: Mats, phone: boolean): Built {
     geo.setAttribute("aSpeed", new THREE.BufferAttribute(speed, 1));
     const moteMat = new THREE.ShaderMaterial({
         ...MOTE,
-        uniforms: { uSize: { value: phone ? 0.06 : 0.045 }, uHeight: { value: 1000 }, uOpacity: { value: 0.95 }, uWhite: { value: 1 } },
+        uniforms: { uSize: { value: 0.045 }, uHeight: { value: 1000 }, uOpacity: { value: 0.95 }, uWhite: { value: 1 } },
         transparent: true,
         depthWrite: false,
     });

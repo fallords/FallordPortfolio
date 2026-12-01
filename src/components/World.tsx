@@ -41,8 +41,8 @@ function stationOf(el: HTMLElement, mats: Mats, phone: boolean): Built {
     const kind = el.dataset.world;
     const n = Number(el.dataset.count) || 4;
     const seed = Number(el.dataset.seed) || 1;
-    if (kind === "castle") return castle(mats);
-    if (kind === "relic") return relic(mats, seed);
+    if (kind === "castle") return castle(mats, phone);
+    if (kind === "relic") return relic(mats, seed, phone);
     if (kind === "banners") return banners(mats, n);
     if (kind === "runes") return circle(mats, Math.max(5, Math.min(9, n + 2)));
     if (kind === "seals") return seals(mats, n, el);
@@ -179,7 +179,8 @@ export default function World() {
         if (!host || !overlay) return;
         let renderer: THREE.WebGLRenderer;
         try {
-            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            // No multisampling on a phone: its screen is dense enough, and the cost is high there.
+            renderer = new THREE.WebGLRenderer({ antialias: !matchMedia("(max-width: 767px)").matches, powerPreference: "high-performance" });
         } catch {
             document.documentElement.setAttribute("data-flat", "");
             reportPortraitProgress(1);
@@ -271,7 +272,7 @@ export default function World() {
 
         // Low banks of fog drifting across the path.
         const banks: { s: THREE.Sprite; v: number; x0: number }[] = [];
-        for (let i = 0; i < (phone ? 24 : 60); i++) {
+        for (let i = 0; i < (phone ? 12 : 60); i++) {
             const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xffffff, transparent: true, opacity: 0.08 + hash(i, 1) * 0.08, depthWrite: false }));
             const x0 = (hash(i, 2) - 0.5) * 30;
             b.position.set(x0, FLOOR + 0.3 + hash(i, 3) * 1.4, NEAR - hash(i, 4) * (length + 10));
@@ -281,12 +282,12 @@ export default function World() {
         }
 
         // Snow falling, sparse and slow.
-        const count = phone ? 1200 : 3500;
+        const count = phone ? 500 : 3500;
         const flakes = new Float32Array(count * 3);
         for (let i = 0; i < count; i++) flakes.set([(Math.random() - 0.5) * 24, FLOOR + Math.random() * 9, NEAR + 4 - Math.random() * (length + 20)], i * 3);
         const flakeGeo = new THREE.BufferGeometry();
         flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
-        scene.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: phone ? 0.05 : 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
+        scene.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
 
         /** Points the sun at a station, so its shadows fall there. */
         const sunP = new THREE.Vector3();
@@ -345,8 +346,10 @@ export default function World() {
                 // A relic is seen close, so it sits nearer the middle than the other pieces do.
                 st.x = wide ? side * half * (st.el.dataset.world === "relic" ? 0.3 : 0.45) : 0;
                 // On a phone the words sit low: the object stands in the upper part of the screen.
-                st.base = wide ? 1 : 0.72;
-                st.group.position.set(st.x, (st.k ? VOID : 0) + (wide ? 0 : 1.1), -st.k * GAP);
+                // (Not the keep: it stands on the moor, and scaled down its snow would float above the ground.)
+                st.base = wide || !st.k ? 1 : 0.72;
+                // On a phone the floating pieces sit a little higher (above the words); the keep stays on its ground.
+                st.group.position.set(st.x, st.k ? VOID + (wide ? 0 : 1.1) : 0, -st.k * GAP);
                 st.home.copy(st.group.position);
             });
         };
@@ -568,7 +571,12 @@ export default function World() {
             tome: { x: -2, y: 3.2, z: 4.8, ty: -0.2, roll: 0.02 },
             motes: { x: 0, y: 1.2, z: 8, ty: 0.4, roll: 0 },
         };
-        const viewOf = (k: number) => VIEWS[blocks[k]?.dataset.world ?? ""] ?? { x: 0, y: 3, z: NEAR, ty: -0.7, roll: 0 };
+        const viewOf = (k: number) => {
+            const v = VIEWS[blocks[k]?.dataset.world ?? ""] ?? { x: 0, y: 3, z: NEAR, ty: -0.7, roll: 0 };
+            // A phone's screen is tall and narrow: the camera stands further back and nearer the middle, so the piece
+            // is seen whole in the upper half, above the words.
+            return w < 768 ? { ...v, x: v.x * 0.35, y: v.y * 1.15, z: v.z * 1.6, ty: v.ty - 0.3 } : v;
+        };
         const corner = overlay.querySelector<HTMLElement>("[data-corner]")!;
         const counter = overlay.querySelector<HTMLElement>("[data-count]")!;
         const line = overlay.querySelector<HTMLElement>("[data-line]")!;
@@ -620,8 +628,9 @@ export default function World() {
                 sun.shadow.mapSize.set(1024, 1024);
                 sun.shadow.map?.dispose();
                 sun.shadow.map = null;
-            } else if (dpr > 1) {
-                dpr = Math.max(1, dpr - 0.25);
+            } else if (dpr > (phone ? 0.7 : 1)) {
+                // A phone may go below 1:1 (its pixels are small); a desktop never does.
+                dpr = Math.max(phone ? 0.7 : 1, dpr - 0.15);
                 renderer.setPixelRatio(dpr);
                 composer?.setPixelRatio(dpr);
                 measure();

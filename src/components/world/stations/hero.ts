@@ -128,7 +128,7 @@ function lifting(a: Assembly, pieces: Piece[]) {
  * upper ones breathe on their own, a few of the lifted ones marked with numerals. The keep stays whole as the page
  * moves on: the camera draws back from it instead (World.tsx).
  */
-export function castle(mats: Mats): Built {
+export function castle(mats: Mats, phone = false): Built {
     const group = new THREE.Group();
     const S = 0.55; // the whole castle's scale, set into its coordinates so the blocks stay true
     const P = (pieces: Piece[]) => pieces.map((b) => ({ ...b, x: b.x * S, y: FLOOR + b.y * S, z: b.z * S, w: b.w * S, h: b.h * S, d: b.d * S }));
@@ -180,9 +180,9 @@ export function castle(mats: Mats): Built {
     const core = new THREE.PointLight(0xe6eeff, 0, 7, 2);
     core.position.set(0, FLOOR + 1.1, 0);
     // The wind and the life about the keep once it has formed.
-    const drift = spindrift(mats);
+    const drift = spindrift(mats, phone ? 120 : 320);
     const life = keepLife(mats);
-    const air = flakes();
+    const air = flakes(phone ? 700 : 2200);
     group.add(stone.mesh, inner.mesh, piled.mesh, lines, net.group, core, drift.mesh, life.group, air.mesh);
 
     const total = lines.geometry.attributes.position!.count;
@@ -272,7 +272,8 @@ export function moor(length: number, phone: boolean, mats: Mats, windMap: THREE.
         const carved = (1 - Math.abs(fbm(along * 0.22, across * 0.06, 3, 9) * 2 - 1)) ** 2 * 0.35;
         return FLOOR - 0.03 - 0.12 * pad + rough * (0.06 + pad * (0.3 + away * 1.4)) + fine * 0.16 * pad * near + away * (ridge * 9 + 1) - 1.1 * fall + (dune + carved) * open;
     };
-    const geo = new THREE.PlaneGeometry(W, L, phone ? 70 : 120, Math.round(L / (phone ? 1.2 : 0.75)));
+    // As fine on a phone as on a desktop: coarser, the keep's level rise shows as a raw slab with cliff edges.
+    const geo = new THREE.PlaneGeometry(W, L, 120, Math.round(L / 0.75));
     geo.rotateX(-Math.PI / 2);
     const p = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i) + z0));

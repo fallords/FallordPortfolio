@@ -20,7 +20,7 @@ function specOf(seed: number): CrystalSpec {
     return { h: 2.8, r: 0.72, sides: 6, taper: 0.18, shear: [-0.4, 0.25], chips: 3 };
 }
 
-export function relic(_mats: Mats, seed: number): Built {
+export function relic(_mats: Mats, seed: number, phone = false): Built {
     const spec = specOf(seed);
     const mid = FLOOR + 1.45;
     const group = new THREE.Group();
@@ -41,10 +41,13 @@ export function relic(_mats: Mats, seed: number): Built {
         roughnessMap: rough,
         normalMap: normal,
         normalScale: new THREE.Vector2(1.5, 1.5),
-        transmission: 1,
+        // On a phone no real refraction (it draws the whole scene again each frame): clear see-through ice instead.
+        transmission: phone ? 0 : 1,
+        transparent: phone,
+        opacity: phone ? 0.62 : 1,
         thickness: 1.2,
         ior: 1.45,
-        dispersion: 0.35,
+        dispersion: phone ? 0 : 0.35,
         attenuationColor: new THREE.Color(0x83a1c5),
         attenuationDistance: 7,
         envMapIntensity: 1.3,
