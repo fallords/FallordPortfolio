@@ -1,3 +1,4 @@
+import Explore from "./Explore";
 import { experience } from "@/content/experience";
 
 /**
@@ -9,13 +10,21 @@ export default function Experience() {
     const since = experience[experience.length - 1]!.start.slice(-4);
     return (
         <section id="experience" aria-label="Experience" className="w-section shell">
-            <div data-world="roles" data-side="right" data-label="EXPERIENCE" data-name={`${experience.length} ROLES`} data-meta={`SINCE ${since}
-REMOTE · ON-SITE`} className="w-block">
+            <div data-world="banners" data-count={experience.length} data-side="right" data-label="The banners" className="w-block">
                 <div className="w-text">
                     <p className="w-kicker label">
                         Experience · {experience.length} roles since {since}
                     </p>
                     <h2 className="w-title display mt-4">Where I’ve worked</h2>
+                    <p className="w-lead">
+                        Latest: {experience[0]!.title}, {experience[0]!.org}.
+                    </p>
+                    <div className="w-actions">
+                        <Explore title="Experience">
+                            <p className="label text-[var(--accent)]">
+                                Experience · {experience.length} roles since {since}
+                            </p>
+                            <h3 className="display explore-title">Where I’ve worked</h3>
                     <ol className="w-list">
                         {experience.map((role) => {
                             // A role that began and ended in one month shows that month once.
@@ -33,6 +42,8 @@ REMOTE · ON-SITE`} className="w-block">
                             );
                         })}
                     </ol>
+                        </Explore>
+                    </div>
                 </div>
             </div>
         </section>

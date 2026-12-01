@@ -1,61 +1,56 @@
-import ErrorBoundary from "./ErrorBoundary";
-import HeroVoxel from "./HeroVoxel";
-import LocalTime from "./LocalTime";
 import { Chars } from "./motion/Split";
-import { EMAIL } from "@/lib/site";
 import "./hero.css";
 
+const NAV = [
+    { label: "Work", href: "#work" },
+    { label: "Experience", href: "#experience" },
+    { label: "Crafts", href: "#about" },
+    { label: "Writing", href: "#writing" },
+    { label: "Contact", href: "#contact" },
+];
+
 /*
- * The first screen, laid out as the reference lays out its own: his head in
- * voxels on a curved, flickering screen (HeroVoxel), his name large on the
- * left with "// Portfolio ©2026" under it, and on the right, in the mono
- * face, what he does and that he is open to work, with the two things to do
- * next. On a phone the head stands in the middle and the words sit under it.
- *
- * One screen tall: the head boots and turns on its own when the intro
- * lifts, so nothing holds the scroll.
+ * The frame round the whole stage, laid out the way igloo.inc frames its own: the name and the year in the upper
+ * left, a short manifesto and the way round in the upper right, and the lower corners left to the world (World.tsx:
+ * where along the path, the sound, the count). Under them, the first station: the keep on its hill, with nothing
+ * written over it, so the picture is the first thing read. On a page that cannot draw the world, the frame stays and
+ * the sections below simply scroll.
  */
 export default function Hero() {
     return (
-        // data-turn-track: how the bar knows the hero is at the top (Header).
-        <section className="hero" data-turn-track aria-label="Introduction">
-            <div className="hero-stage">
-                {/* Should the scene fail, the still drawing inside it stays; should the component itself fail, the words still stand. */}
-                <ErrorBoundary fallback={null}>
-                    <HeroVoxel className="hero-voxel" />
-                </ErrorBoundary>
-
-                <div className="hero-name">
-                    <h1 data-flicker="view" className="hero-title display">
-                        <Chars text="Fadhlan Bani" />
-                    </h1>
-                    <p className="hero-sub label rise" style={{ "--rise-delay": "200ms" } as React.CSSProperties}>
-                        <span>{"//"} Portfolio</span>
-                        <span className="tabular-nums">©{new Date().getFullYear()}</span>
-                    </p>
-                </div>
-
-                <div className="hero-about rise" style={{ "--rise-delay": "320ms" } as React.CSSProperties}>
-                    <p data-decode className="hero-desc label">
-                        Developer and designer from Indonesia, building web apps, AI tools and firmware for small boards.
-                    </p>
-                    <p className="hero-status label">
-                        Status: open to work — <LocalTime withSeconds />
-                    </p>
-                    <div className="hero-actions">
-                        <a href={`mailto:${EMAIL}`} className="action" data-solid data-cursor="Write">
-                            Email me
-                        </a>
-                        <a href="#work" className="action" data-cursor="Go">
-                            See my work <span aria-hidden="true">↓</span>
-                        </a>
-                    </div>
-                </div>
-
-                <p aria-hidden="true" className="hero-hint label">
-                    Scroll <span className="text-[var(--accent)]">↓</span>
+        <section id="top" className="hero" aria-label="Introduction">
+            <header className="hud-tl">
+                <h1 className="hud-name display">
+                    <Chars text="Fadhlan Bani" />
+                </h1>
+                <p className="label hud-sub rise" style={{ "--rise-delay": "200ms" } as React.CSSProperties}>
+                    © {new Date().getFullYear()} · Indonesia
                 </p>
+            </header>
+
+            <div className="hud-tr rise" style={{ "--rise-delay": "320ms" } as React.CSSProperties}>
+                <p className="label hud-kicker">Manifesto</p>
+                <p className="hud-manifesto">
+                    I build web apps, AI tools and firmware for small boards, and I design them first. Open to work.
+                </p>
+                <nav aria-label="Primary" className="hud-nav">
+                    <ul>
+                        {NAV.map((n, i) => (
+                            <li key={n.href}>
+                                <a href={n.href} className="label">
+                                    <span aria-hidden="true" className="hud-num">
+                                        {["I", "II", "III", "IV", "V"][i]}
+                                    </span>
+                                    {n.label}
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
             </div>
+
+            {/* The first station of the 3D world: the keep, raised block by block as the page opens. */}
+            <div className="hero-stage w-block" data-world="castle" data-label="The keep" />
         </section>
     );
 }

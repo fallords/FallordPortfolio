@@ -1,0 +1,357 @@
+import * as THREE from "three";
+import { FLOOR, hash, smooth, fbm, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
+import { keepLife, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, bakeGround, CELL, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+
+/**
+ * The keep's blocks, moved here rather than by the kit, as igloo's are:
+ *   - hover: the blocks near the pointer's ray are pushed out along their own face (out of the wall), each with a
+ *     little phase of its own and a two-stage ease, so they rise, overshoot softly and settle; their heat (wider than
+ *     the lift) lights the joints round them. When nobody points, some of the upper blocks breathe out and back.
+ * The kit places the blocks once; this composes each block's matrix from that place every frame something moves.
+ *
+ * Lift and heat are carried to the shader in the instance colour: its blue and its green raised over its red
+ * (keepStone reads them back).
+ */
+function lifting(a: Assembly, pieces: Piece[]) {
+    const n = pieces.length;
+    const mesh = a.mesh;
+    a.update(1e3, 0); // the blocks in place, whole
+    mesh.frustumCulled = false; // they leave the bounds the kit measured when they part
+    const col = mesh.instanceColor!.array as Float32Array;
+    const shade = Float32Array.from({ length: n }, (_, i) => col[i * 3]!);
+    const m = new THREE.Matrix4();
+    const pos = pieces.map(() => new THREE.Vector3());
+    const rot = pieces.map(() => new THREE.Quaternion());
+    const size = pieces.map(() => new THREE.Vector3());
+    pieces.forEach((_, i) => {
+        mesh.getMatrixAt(i, m);
+        m.decompose(pos[i]!, rot[i]!, size[i]!);
+    });
+    const now = pos.map((p) => p.clone());
+    const top = Math.max(...pieces.map((b) => b.y)) - FLOOR;
+    const sm = (e0: number, e1: number, x: number) => smooth(clamp01((x - e0) / (e1 - e0)));
+    const height = pieces.map((b) => (b.y - FLOOR) / top);
+    const idle = height.map((h) => sm(0.45, 0.7, h)); // only the upper blocks breathe
+    const reach = height.map((h) => sm(0.03, 0.2, h)); // every course but the bottom one lifts under the pointer
+    // Out of the wall: the block's own depth axis, turned to face away from the keep's middle.
+    const out = pieces.map((b) => {
+        const v = new THREE.Vector3(Math.sin(b.ry ?? 0), 0, Math.cos(b.ry ?? 0));
+        return v.dot(new THREE.Vector3(b.x, 0, b.z)) < 0 ? v.negate() : v;
+    });
+    const axis = pieces.map((_, i) => new THREE.Vector3(hash(i, 77) - 0.5, hash(i, 78) - 0.5, hash(i, 79) - 0.5).normalize());
+    const bounce = new Float32Array(n);
+    const lift = new Float32Array(n);
+    const heat = new Float32Array(n);
+    const ray = new THREE.Ray();
+    const at = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const hot = new THREE.Vector3();
+    let hotAmount = 0;
+    let pointing = false;
+    let last = -1;
+    let active = true;
+    const wrapped: Assembly = {
+        mesh,
+        update: () => false, // placed whole at once: the forming is the shader's, top-down, not the kit's swelling
+        at: (i, o) => o.copy(now[i]!),
+        hoverAt: () => {},
+    };
+    return {
+        assembly: wrapped,
+        /** Where the pointer's heat is centred on the keep and how strong it is (for the light inside). */
+        hot,
+        heat: () => hotAmount,
+        /** The blocks the pointer has lifted most, for the numerals. */
+        hottest: (k: number) =>
+            Array.from(heat.keys())
+                .sort((x, y) => heat[y]! - heat[x]!)
+                .slice(0, k),
+        point: (r: THREE.Ray | null) => {
+            pointing = !!r;
+            if (r) ray.copy(r);
+        },
+        /** idling: how much the breathing is allowed (0 during the intro). */
+        tick: (time: number, idling: number) => {
+            const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last));
+            last = time;
+            const k1 = 1 - Math.exp(-dt * 3.1);
+            const k2 = 1 - Math.exp(-dt * 3.7);
+            const k3 = 1 - Math.exp(-dt * 5);
+            let any = false;
+            let sum = 0;
+            hot.set(0, 0, 0);
+            hotAmount = 0;
+            for (let i = 0; i < n; i++) {
+                const b = pieces[i]!;
+                const breathe = 0.06 * (Math.sin(-time * 2 + b.x * 3) * 0.5 + 0.5) * (Math.cos(-time) * 0.5 + 0.5) * (0.5 + 1.5 * hash(i, 73)) * 0.5 * idling * idle[i]!;
+                let hover = 0;
+                let warm = 0;
+                if (pointing) {
+                    const d = Math.sqrt(ray.distanceSqToPoint(at.set(b.x, b.y, b.z)));
+                    hover = (1 - sm(0.25, 0.75, d)) * (0.5 + 0.3 * Math.sin(time + hash(i, 71) * 12.342) * hash(i, 72)) * 0.3 * reach[i]!;
+                    warm = 1 - sm(0.2, 1.0, d);
+                }
+                bounce[i]! += (Math.max(breathe, hover) - bounce[i]!) * k1;
+                lift[i]! += (bounce[i]! - lift[i]!) * k2;
+                heat[i]! += (warm - heat[i]!) * k3;
+                if (lift[i]! > 1e-4 || heat[i]! > 1e-3) any = true;
+                if (heat[i]! > 0.05) {
+                    hot.addScaledVector(pos[i]!, heat[i]!);
+                    sum += heat[i]!;
+                    hotAmount = Math.max(hotAmount, heat[i]!);
+                }
+            }
+            if (sum > 0) hot.divideScalar(sum);
+            if (!any && !active) return;
+            active = any;
+            for (let i = 0; i < n; i++) {
+                const d = lift[i]!;
+                at.copy(pos[i]!).addScaledVector(out[i]!, d * 1.2);
+                at.y += d * 0.25;
+                now[i]!.copy(at);
+                q.setFromAxisAngle(axis[i]!, Math.cos(d * 2 + hash(i, 82) * 30) * d * 0.5).multiply(rot[i]!);
+                mesh.setMatrixAt(i, m.compose(at, q, size[i]!));
+                col[i * 3 + 1] = shade[i]! + heat[i]! * 0.25;
+                col[i * 3 + 2] = shade[i]! + Math.min(1, d * 3) * 0.25;
+            }
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.instanceColor!.needsUpdate = true;
+        },
+    };
+}
+
+/**
+ * The keep: a square tower in the middle, four round towers at the corners, curtain walls between, all laid in
+ * courses. It opens as igloo's igloo does: a net of survey lines spreading over the mist and the keep's outline drawn
+ * in, the stone forming from the top down behind a lit edge with its seams glowing, the lines going as it sets; the
+ * blocks under the pointer push out of the wall with the light inside showing through the opened joints, and the
+ * upper ones breathe on their own, a few of the lifted ones marked with numerals. The keep stays whole as the page
+ * moves on: the camera draws back from it instead (World.tsx).
+ */
+export function castle(mats: Mats): Built {
+    const group = new THREE.Group();
+    const S = 0.55; // the whole castle's scale, set into its coordinates so the blocks stay true
+    const P = (pieces: Piece[]) => pieces.map((b) => ({ ...b, x: b.x * S, y: FLOOR + b.y * S, z: b.z * S, w: b.w * S, h: b.h * S, d: b.d * S }));
+    const pieces: Piece[] = [];
+    const K = 0.9;
+    const keep: [number, number][] = [
+        [-K, -K],
+        [K, -K],
+        [K, K],
+        [-K, K],
+    ];
+    keep.forEach((a, i) => {
+        const b = keep[(i + 1) % 4]!;
+        pieces.push(...wallOf(a, b, 0, 10), ...crenelsOf(a, b, 10 * 0.36));
+    });
+    const T = 2.1;
+    const corners: [number, number][] = [
+        [-T, -T],
+        [T, -T],
+        [T, T],
+        [-T, T],
+    ];
+    corners.forEach(([x, z]) => pieces.push(...towerOf(x, z, 0.6, 0, 7)));
+    corners.forEach((a, i) => {
+        const b = corners[(i + 1) % 4]!;
+        // Stop short of the towers' walls.
+        const dx = Math.sign(b[0] - a[0]) * 0.6;
+        const dz = Math.sign(b[1] - a[1]) * 0.6;
+        const a2: [number, number] = [a[0] + dx, a[1] + dz];
+        const b2: [number, number] = [b[0] - dx, b[1] - dz];
+        const front = i === 2; // the wall facing the camera, with its gate
+        const wall = wallOf(a2, b2, 0, 4).filter((p) => !(front && Math.abs(p.x) < 0.5 && p.y < 0.8));
+        pieces.push(...wall, ...crenelsOf(a2, b2, 4 * 0.36));
+    });
+    const placed = P(pieces);
+    // Its own stone, so it alone can glow white while it forms and from within when it parts.
+    const mat = mats.stone.clone();
+    mat.emissive = new THREE.Color(0xdfe8ff);
+    mat.emissiveIntensity = 0;
+    const look = keepStone(mat);
+    const lifted = lifting(assemble(placed, mat, 1, true), placed);
+    const stone = lifted.assembly;
+    const lines = outlineOf(placed);
+    const net = survey();
+    const inner = keepCore(S);
+    // Snow blown up against the walls.
+    const piled = snowDrifts();
+    // The light inside, seen when the blocks part.
+    const core = new THREE.PointLight(0xe6eeff, 0, 7, 2);
+    core.position.set(0, FLOOR + 1.1, 0);
+    // The wind and the life about the keep once it has formed.
+    const drift = spindrift(mats);
+    const life = keepLife(mats);
+    const air = flakes();
+    group.add(stone.mesh, inner.mesh, piled.mesh, lines, net.group, core, drift.mesh, life.group, air.mesh);
+
+    const total = lines.geometry.attributes.position!.count;
+    /** Up to `n` of the given blocks (hottest first), each at least a block and a half from the others, so their numerals do not pile up. */
+    const apart = (hot: number[], n: number) => {
+        const out: number[] = [];
+        for (const i of hot) {
+            const b = placed[i]!;
+            if (out.every((j) => Math.hypot(placed[j]!.x - b.x, placed[j]!.y - b.y, placed[j]!.z - b.z) > 0.55)) out.push(i);
+            if (out.length === n) break;
+        }
+        return out;
+    };
+    return {
+        group,
+        parts: [stone],
+        tick: (time, t) => {
+            // After the intro lifts: the survey lines, then the keep drawn as a wireframe block by block (0-2.4s), held,
+            // the stone forming top-down over it with a lit edge (2.4-4.6s), the lines gone by 5.7s.
+            const tt = t - 0.9;
+            lines.geometry.setDrawRange(0, Math.floor(total * clamp01(tt / 2.4)) & ~1);
+            (lines.material as THREE.LineBasicMaterial).opacity = 0.95 * (1 - clamp01((tt - 3.4) / 1.4));
+            lines.visible = tt < 4.9;
+            net.tick(t);
+            net.group.position.y = Math.sin(time * 0.11) * 0.25;
+            // The wisps and the banners follow the world's wind, so the keep's own turn is undone for them.
+            const spin = group.rotation.y;
+            drift.mesh.rotation.y = air.mesh.rotation.y = -spin;
+            drift.tick(time, t);
+            air.tick(time, t);
+            life.tick(time, t, spin);
+            piled.tick(t);
+            // The stone forms top-down from 2.4s to 4.6s, over the drawn outline; its shadow comes with it.
+            const form = clamp01((t - 2.4) / 2.2);
+            look.uIntro.value = form < 1 ? 1 - (1 - form) ** 2 : 1;
+            // The light inside forms with the stone (keepStone's front, from 1.55 above the keep's origin down past its
+            // foot), so it is never seen ahead of the blocks.
+            inner.uniforms.uFront.value = 1.55 + (FLOOR - 1.9) * look.uIntro.value;
+            look.uTime.value = time;
+            stone.mesh.castShadow = form >= 1;
+            lifted.tick(time, clamp01((t - 6) / 2));
+            // The light inside: up full as the stone forms (its seams glowing), down to a faint glow in the joints once
+            // it has set, gathered round the pointer's heat, and up again as the keep parts.
+            const forming = clamp01((t - 2.2) / 0.6) * (1 - clamp01((t - 4.6) / 1.6));
+            inner.uniforms.uBase.value = Math.max(0.12, forming * 0.85);
+            inner.uniforms.uHeat.value = lifted.heat();
+            inner.uniforms.uHot.value.copy(lifted.hot);
+            core.intensity = lifted.heat() * 0.9;
+        },
+        // While it parts, the marked blocks; while the pointer is on it, the blocks it has lifted most, round the keep
+        // in order so the hairline joining them does not cross itself.
+        nodes: (out) => {
+            const pick = apart(lifted.hottest(40), 6).sort((a, b) => Math.atan2(placed[a]!.z, placed[a]!.x) - Math.atan2(placed[b]!.z, placed[b]!.x));
+            pick.forEach((i, k) => stone.at(i, (out[k] ??= new THREE.Vector3())));
+        },
+        hovered: () => lifted.heat() > 0.3,
+        point: lifted.point,
+    };
+}
+
+/**
+ * The moor: the keep on a low rise, level where it stands and falling away round it into soft dunes, a few boulders on the
+ * slopes; level and rough along the path beyond, rising into ridges away from it, mountains behind, fading into mist.
+ */
+export function moor(length: number, phone: boolean, mats: Mats, windMap: THREE.Texture) {
+    const W = 90;
+    const L = length + 80;
+    const z0 = -length / 2 + 10; // where the ground sits along the path; the keep is at the world's origin
+    /** The ground's height at a point given in the world (the keep at 0, 0). */
+    const height = (x: number, zw: number) => {
+        const z = zw - z0;
+        const r = Math.hypot(x, zw);
+        // Near the keep the side ridges give way to open moor, so it stands on its rise rather than in a valley.
+        const near = 1 - smooth(clamp01((r - 7) / 9));
+        const away = smooth(clamp01((Math.abs(x) - 4.5) / 12)) * (1 - near);
+        const ridge = 1 - Math.abs(fbm(x * 0.06, z * 0.06, 4, 3) * 2 - 1);
+        const rough = fbm(x * 0.5, z * 0.5, 4, 5) - 0.5;
+        const fine = fbm(x * 1.7, z * 1.7, 3, 8) - 0.5;
+        const pad = smooth(clamp01((r - 2.3) / 1.2)); // 0 on the level ground the keep stands on
+        const fall = smooth(clamp01((r - 2.6) / 8.4)) * (1 - smooth(clamp01((r - 14) / 10)));
+        // Rolling dunes, growing from nothing at the rise's edge to big soft hills further out, and low ridges carved
+        // across the wind (crests at right angles to it, as wind-blown snow lies).
+        const open = smooth(clamp01((r - 3) / 7));
+        const dune = (fbm(x * 0.09 + 3, zw * 0.09, 3, 7) - 0.45) * (0.9 + 2.6 * smooth(clamp01((r - 8) / 14)));
+        const along = x * WIND.x + zw * WIND.y;
+        const across = -x * WIND.y + zw * WIND.x;
+        const carved = (1 - Math.abs(fbm(along * 0.22, across * 0.06, 3, 9) * 2 - 1)) ** 2 * 0.35;
+        return FLOOR - 0.03 - 0.12 * pad + rough * (0.06 + pad * (0.3 + away * 1.4)) + fine * 0.16 * pad * near + away * (ridge * 9 + 1) - 1.1 * fall + (dune + carved) * open;
+    };
+    const geo = new THREE.PlaneGeometry(W, L, phone ? 70 : 120, Math.round(L / (phone ? 1.2 : 0.75)));
+    geo.rotateX(-Math.PI / 2);
+    const p = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i) + z0));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xa9b0bb, roughness: 1, bumpMap: mats.stone.bumpMap, bumpScale: 4 });
+    mat.bumpMap = mats.stone.bumpMap!.clone();
+    mat.bumpMap.repeat.set(W / 3, L / 3);
+    mat.bumpMap.needsUpdate = true;
+    // wind: the clock (World sets it). reveal: the radius the intro wave has reached from the keep (World sets it,
+    // 0 until the keep has formed, then out past the mist, then 999 for good).
+    const wind = { value: 0 };
+    const reveal = { value: 0 };
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uWind = wind;
+        shader.uniforms.tWind = { value: windMap };
+        shader.uniforms.uReveal = reveal;
+        shader.uniforms.uSkyLow = { value: SKY_LOW };
+        shader.uniforms.uSkyHigh = { value: SKY_HIGH };
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;")
+            .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
+        shader.fragmentShader = shader.fragmentShader
+            .replace(
+                "#include <common>",
+                `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;${CELL}`,
+            )
+            .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
+            .replace(
+                "#include <clipping_planes_fragment>",
+                `#include <clipping_planes_fragment>
+// igloo's opening: the ground spreads out from the keep in square steps with a ragged front, a few squares running
+// ahead of it on their own; nothing but the mist and the survey lines beyond it.
+vec2 gCell = cellOf(vGround.xz);
+float behind = uReveal - reachOf(gCell, tWind);
+if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > -1.6)) discard;`,
+            )
+            .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
+// Drifts of snow lying in patches, and darker bare rock showing through here and there.
+float sn = texture2D(tWind, vGround.xz * 0.09).r * 0.7 + texture2D(tWind, vGround.xz * 0.5 + 0.3).r * 0.3;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), smoothstep(0.5, 0.64, sn) * 0.45);
+diffuseColor.rgb *= 1.0 - smoothstep(0.62, 0.8, texture2D(tWind, vGround.xz * 0.23 + 0.37).r) * 0.35;
+// Sastrugi: the snow carved by the wind into long low ridges running with it, faint light and shade in streaks.
+vec2 wAlong = vec2(${WIND.x}, ${WIND.y});
+vec2 sCoord = vec2(dot(vGround.xz, wAlong) * 0.04, dot(vGround.xz, vec2(-wAlong.y, wAlong.x)) * 0.7);
+float sas = texture2D(tWind, sCoord).r * 0.6 + texture2D(tWind, sCoord * vec2(2.3, 2.9) + 0.5).r * 0.4;
+diffuseColor.rgb *= 0.84 + smoothstep(0.3, 0.7, sas) * 0.26;`,
+            )
+            .replace(
+                "#include <fog_fragment>",
+                `// igloo's wind: two noises scrolling downwind at slightly different scales and speeds, multiplied, whitening
+// the ground most in the low places, where blown snow gathers.
+vec2 wdir = vec2(${WIND.x}, ${WIND.y});
+float w = texture2D(tWind, vGround.xz * 0.15 - wdir * uWind * 0.15).r;
+w *= texture2D(tWind, vGround.xz * 0.17 + 0.31 - wdir * uWind * 0.19).r;
+float lowGround = 1.0 - clamp((vGround.y - ${FLOOR.toFixed(2)}) * 0.6 + 0.75, 0.0, 1.0);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp((w - 0.12) * 5.0, 0.0, 1.0) * lowGround * 0.4);
+// Sparkle: a few grains in the snow catch the light, each in its own moment, only near enough to be seen as grains.
+vec2 grain = floor(vGround.xz * 38.0);
+float glint = step(0.993, cellHash(grain)) * pow(0.5 + 0.5 * sin(uWind * 2.3 + cellHash(grain + 3.1) * 40.0 + vClip.x * 3.0), 6.0);
+gl_FragColor.rgb += glint * 0.55 * (1.0 - smoothstep(4.0, 13.0, vFogDepth)) * smoothstep(0.5, 0.64, sn);
+// The squares just reached light blue-white, each a moment, and settle as the front moves on.
+vec3 blue = vec3(0.55, 0.72, 1.0);
+float fresh = 1.0 - smoothstep(0.0, 2.5 + cellHash(gCell) * 2.0, behind);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, blue * 1.35 + 0.15, fresh * 0.75);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround.y));`,
+            );
+    };
+    bakeGround(height);
+    const land = new THREE.Mesh(geo, mat);
+    land.userData.wind = wind;
+    land.userData.reveal = reveal;
+    land.receiveShadow = true;
+    land.position.z = z0;
+    // Rocks, grass and mountains, laid in world space (the land is moved along the path, so they are moved back).
+    const dressing = moorDressing(phone, mats, { wind, reveal, windMap }, height);
+    dressing.position.z = -z0;
+    land.add(dressing);
+    return land;
+}

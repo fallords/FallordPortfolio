@@ -5,8 +5,6 @@ import About from "@/components/About";
 import Certifications from "@/components/Certifications";
 import Writing from "@/components/Writing";
 import Contact from "@/components/Contact";
-import Footer from "@/components/Footer";
-import SmoothScroll from "@/components/SmoothScroll";
 import World from "@/components/World";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import FallbackNotice from "@/components/FallbackNotice";
@@ -15,8 +13,7 @@ export default function Home() {
     return (
         <>
             <main className="page-main">
-                <SmoothScroll />
-                {/* One 3D world behind every section after the hero; each block marked data-world is a station in it. */}
+                {/* One 3D world as a stage that does not scroll (igloo.inc): each block marked data-world is a station in it. */}
                 <World />
                 <Hero />
                 <Works />
@@ -43,7 +40,6 @@ export default function Home() {
                 <Writing />
                 <Contact />
             </main>
-            <Footer />
         </>
     );
 }

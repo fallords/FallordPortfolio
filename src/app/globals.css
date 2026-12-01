@@ -22,11 +22,11 @@
  * follows without being touched.
  */
 :root {
-  --surface: #050505;
-  --surface-card: #0b0b0b;
-  --surface-raised: #161616;
+  --surface: #101318;
+  --surface-card: #151820;
+  --surface-raised: #1d2029;
 
-  --fg: #dddddd;
+  --fg: #e6dcc6;
   --fg-soft: #c2c2c2;
   --fg-muted: #9a9a9a;
   --fg-dim: #808080;
@@ -37,13 +37,14 @@
 
   /* A deep signal green: about 6.2:1 against the dark as text, and the same for black ink on it. */
   --green: #19a352;
-  --accent: var(--green);
-  --accent-ink: #050505;
+  /* Torchlight amber: the accent of the medieval world (World.tsx EMBER). */
+  --accent: #e8a24a;
+  --accent-ink: #101318;
   --accent-text: var(--accent);
-  --accent-wash: rgba(25, 163, 82, 0.08);
-  --accent-line: rgba(25, 163, 82, 0.35);
+  --accent-wash: rgba(232, 162, 74, 0.08);
+  --accent-line: rgba(232, 162, 74, 0.35);
   /* The background grid's lines, the hero's grid green, faint. */
-  --grid-line: rgba(127, 217, 164, 0.065);
+  --grid-line: rgba(230, 220, 198, 0.03);
 
   /* The inverse field: the paper of the writing covers. */
   --field: #dddddd;
@@ -81,9 +82,9 @@
 
 @theme inline {
   --font-sans: var(--font-text);
-  --font-mono: var(--font-geist-mono);
-  --font-code: var(--font-geist-mono);
-  --font-display: var(--font-text);
+  --font-mono: var(--font-carved);
+  --font-code: ui-monospace, monospace;
+  --font-display: var(--font-carved);
 }
 
 html {
@@ -196,19 +197,18 @@ button:not(:disabled),
    * sentence case, set tight; the size comes from where it is used.
    */
   .display {
-    font-family: var(--font-text), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-carved), ui-serif, Georgia, serif;
     font-weight: 500;
-    font-optical-sizing: auto;
-    letter-spacing: -0.035em;
-    line-height: 0.94;
+    letter-spacing: 0.01em;
+    line-height: 1;
   }
 
-  /* A readout: what the instrument says about itself, in its monospace capitals. */
+  /* A small engraved caption: the carved capitals, small and spaced. */
   .label {
-    font-family: var(--font-geist-mono), ui-monospace, monospace;
-    font-size: 0.75rem;
-    line-height: 1.5;
-    letter-spacing: 0.04em;
+    font-family: var(--font-carved), ui-serif, Georgia, serif;
+    font-size: 0.7rem;
+    line-height: 1.6;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
   }
 
@@ -267,9 +267,9 @@ button:not(:disabled),
     border: 1px solid var(--accent-line);
     background: var(--accent-wash);
     color: var(--accent);
-    font-family: var(--font-geist-mono), ui-monospace, monospace;
-    font-size: 0.75rem;
-    letter-spacing: 0.04em;
+    font-family: var(--font-carved), ui-serif, Georgia, serif;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     white-space: nowrap;
     transition:
@@ -480,27 +480,33 @@ button:not(:disabled),
 
 /*
  * The first-visit intro (IntroScreen). It exists only while the script in
- * layout.tsx has set data-intro to "show", and leaves on "leaving" the way
- * the reference's preloader does: the two words part to the edges, a green
- * block opens out of the middle, and the whole sheet is drawn up off the
- * page (1100ms, INTRO_FADE_MS). With JavaScript off, on a repeat visit or
- * under reduced motion there is nothing to see and nothing to wait for.
+ * layout.tsx has set data-intro to "show": the name in carved capitals in the
+ * mist, a hairline under it filling as the page gets ready, and then the
+ * whole sheet thins away like fog lifting (1100ms, INTRO_FADE_MS). With
+ * JavaScript off, on a repeat visit or under reduced motion there is nothing
+ * to see and nothing to wait for.
  */
 .intro {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: none;
+  flex-direction: column;
   align-items: center;
-  background: var(--surface);
-  transition: translate 650ms var(--ease-in-out) 450ms;
+  justify-content: center;
+  gap: 1.5rem;
+  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae);
+  transition:
+    opacity 650ms var(--ease-in-out) 450ms,
+    filter 650ms var(--ease-in-out) 450ms;
 }
 
 html[data-intro="leaving"] .intro {
-  translate: 0 -100%;
+  opacity: 0;
+  filter: blur(12px);
 }
 
-/* The hero's entrance and its readouts wait this long into the leaving, so they arrive as the sheet clears (DecodeAll waits the same). */
+/* The hero's entrance waits this long into the leaving, so it arrives as the mist clears. */
 html[data-intro="leaving"],
 html[data-intro="done"] {
   --intro-wait: 650ms;
@@ -511,111 +517,43 @@ html[data-intro="leaving"] .intro {
   display: flex;
 }
 
-/* The start-up screen: corners, the name at the top, the line across the middle, the percentage at the foot. */
-.intro-corner {
-  position: absolute;
-  width: 1rem;
-  height: 1rem;
-  border: 0 solid var(--fg);
-  opacity: 0.25;
-}
-
-.intro-corner[data-at="tl"] { top: 1rem; left: 1rem; border-top-width: 1px; border-left-width: 1px; }
-.intro-corner[data-at="tr"] { top: 1rem; right: 1rem; border-top-width: 1px; border-right-width: 1px; }
-.intro-corner[data-at="bl"] { bottom: 1rem; left: 1rem; border-bottom-width: 1px; border-left-width: 1px; }
-.intro-corner[data-at="br"] { bottom: 1rem; right: 1rem; border-bottom-width: 1px; border-right-width: 1px; }
-
 .intro-name {
-  position: absolute;
-  top: 1rem;
-  left: 50%;
-  translate: -50% 0;
-  color: var(--fg);
+  font-size: clamp(1.75rem, 5vw, 3rem);
+  letter-spacing: 0.12em;
+  color: #fff;
+  text-shadow: 0 1px 14px rgb(52 60 72 / 0.5);
 }
 
-.intro-line {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  width: min(32rem, calc(100% - 3rem));
-  margin-inline: auto;
-  color: var(--fg);
-  transition: width 420ms var(--ease-in-out);
-}
-
-html[data-intro="leaving"] .intro-line {
-  width: calc(100% - 2rem);
-}
-
-html[data-intro="leaving"] .intro-square {
-  opacity: 0;
-}
-
-/* Out of the middle as the words part: a square the size of the travelling one, opened out to a wide block. */
-.intro-block {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: min(56rem, calc(100% - 12rem));
-  height: min(30rem, 60%);
-  translate: -50% -50%;
-  background: var(--accent);
-  clip-path: inset(calc(50% - 0.25rem) calc(50% - 0.25rem));
-  opacity: 0;
-  transition:
-    clip-path 450ms var(--ease-in-out) 150ms,
-    opacity 0s 150ms;
-}
-
-html[data-intro="leaving"] .intro-block {
-  clip-path: inset(0);
-  opacity: 1;
-}
-
+/* The hairline: a slow creep until the page reports, then the real progress (--p). */
 .intro-track {
   position: relative;
-  flex: 1;
-  height: 0.5rem;
-}
-
-.intro-track::before {
-  content: "";
-  position: absolute;
-  inset: 50% 0 auto;
+  width: min(18rem, 60vw);
   height: 1px;
   background: var(--rule-strong);
 }
 
-.intro-square {
+.intro-fill {
   position: absolute;
-  top: 0;
-  left: calc(var(--p, 0) * (100% - 0.5rem));
-  width: 0.5rem;
-  height: 0.5rem;
+  inset: 0;
   background: var(--accent);
-  transition: left 300ms ease-out;
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  transition: transform 300ms ease-out;
 }
 
 .intro-creep {
   position: absolute;
-  inset: 50% 0 auto;
-  height: 1px;
-  background: var(--accent);
-  opacity: 0.5;
+  inset: 0;
+  background: var(--fg);
+  opacity: 0.35;
   transform-origin: left;
+  animation: intro-creep 1500ms cubic-bezier(0.1, 0.7, 0.3, 1) both;
 }
 
-.intro-percent {
-  position: absolute;
-  bottom: 1rem;
-  left: 50%;
-  translate: -50% 0;
-  color: var(--fg-dim);
+.intro-host {
+  color: rgb(255 255 255 / 0.8);
 }
 
-/* Moves the intro's line before the app can report real progress. */
 @keyframes intro-creep {
   from {
     transform: scaleX(0);
@@ -623,10 +561,6 @@ html[data-intro="leaving"] .intro-block {
   to {
     transform: scaleX(0.85);
   }
-}
-
-.intro-creep {
-  animation: intro-creep 1500ms cubic-bezier(0.1, 0.7, 0.3, 1) both;
 }
 
 /* The hero's entrance waits under the intro and plays as it lifts. */
@@ -645,7 +579,7 @@ html[data-intro="show"] .rise {
   z-index: 45;
   pointer-events: none;
   background: url("/noise.png");
-  opacity: 0.045;
+  opacity: 0.07;
 }
 
 /*
@@ -655,10 +589,7 @@ html[data-intro="show"] .rise {
 .page-main {
   position: relative;
   z-index: 1;
-  background:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px) 10px calc(-1 * var(--bar-h) - 1px) / 80px 80px,
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px) 0 calc(9px - var(--bar-h)) / 80px 80px,
-    var(--surface);
+  background: var(--surface);
 }
 
 /*
@@ -671,10 +602,8 @@ body::after {
   inset: 0;
   z-index: 44;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 120% 100% at 50% 50%, transparent 60%, rgb(0 0 0 / 0.32) 100%),
-    /* Faint: it lies over every word on the page, and stronger it striped the text. */
-    repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.07) 0 1px, transparent 1px 4px);
+  /* A soft vignette only, as a lens darkens its edges. */
+  background: radial-gradient(ellipse 120% 100% at 50% 50%, transparent 55%, rgb(0 0 0 / 0.38) 100%);
 }
 
 /* A panel turning to face the pointer (Crosshair sets where the pointer is on it, -0.5 to 0.5 each way). */
@@ -971,25 +900,4 @@ html.has-crosshair .crosshair-word[data-on]:not([data-away]) {
     }
   }
 }
-
-/*
- * One continuous scene. The ground (the grid) stays where it is on the screen while the page scrolls, so only the
- * words move. Lenis eases the wheel (SmoothScroll.tsx). A touch screen keeps the grid on the page (fixed backgrounds are costly there).
- */
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  body,
-  .page-main {
-    background-attachment: fixed;
-  }
-}
-
 

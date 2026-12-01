@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import CertificateLightbox from "./CertificateLightbox";
+import Explore from "./Explore";
 import { certifications, type Certification } from "@/content/certifications";
 
 /*
@@ -22,7 +23,6 @@ const ORDERED: Certification[] = [...GROUPS.map((g) => g.label), "Other"].flatMa
 const TOTAL = ORDERED.length;
 const ISSUERS = new Set(ORDERED.map((c) => c.issuer)).size;
 const YEARS = ORDERED.map((c) => Number(c.year)).filter(Boolean);
-const IMAGES = ORDERED.map((c) => c.image);
 const SPAN = YEARS.length ? `${Math.min(...YEARS)}–${Math.max(...YEARS)}` : "";
 
 /**
@@ -40,13 +40,13 @@ export default function Certifications() {
     return (
         <section id="certificates" aria-label="Certificates" className="w-section shell">
             <div
-                data-world="certs"
-                data-images={JSON.stringify(IMAGES.filter(Boolean))}
+                data-world="seals"
+                data-count={TOTAL}
+                // The scans and names, in the order listed, for the frames in the 3D world (world/stations/certs.ts).
+                data-images={JSON.stringify(ORDERED.map((c) => c.image ?? ""))}
+                data-names={JSON.stringify(ORDERED.map((c) => c.name))}
                 data-side="right"
-                data-label="CERTIFICATES"
-                data-name={`${TOTAL} FROM ${ISSUERS} INSTITUTIONS`}
-                data-meta={`${SPAN}
-CLICK A NAME TO VIEW`}
+                data-label="The archive"
                 className="w-block"
             >
                 <div className="w-text">
@@ -54,13 +54,24 @@ CLICK A NAME TO VIEW`}
                         Certificates · {TOTAL} from {ISSUERS} institutions · {SPAN}
                     </p>
                     <h2 className="w-title display mt-4">Kept learning</h2>
+                    <p className="w-lead">
+                        {TOTAL} certificates from {ISSUERS} institutions, {SPAN}.
+                    </p>
+                    <div className="w-actions">
+                        <Explore title="Certificates" label="See them all">
+                            <p className="label text-[var(--accent)]">
+                                Certificates · {TOTAL} from {ISSUERS} institutions · {SPAN}
+                            </p>
+                            <h3 className="display explore-title">Kept learning</h3>
                     <ul className="w-list">
                         {ORDERED.map((cert, i) => (
                             <li key={cert.name}>
                                 <span className="w-list-head">
                                     <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={(e) => {
+                                            // The full-size view is not in the top layer: the panel steps aside for it.
+                                            e.currentTarget.closest("dialog")?.close();
                                             setCur(i);
                                             setOpen(true);
                                         }}
@@ -81,6 +92,8 @@ CLICK A NAME TO VIEW`}
                             </li>
                         ))}
                     </ul>
+                        </Explore>
+                    </div>
                 </div>
             </div>
 

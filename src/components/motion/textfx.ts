@@ -49,9 +49,10 @@ function play(el: Element, duration: number, step: Step) {
     frame = requestAnimationFrame(tick);
 }
 
-export function decode(el: Element) {
-    play(el, 560, (chars, t, now, offset, total) => {
-        const settled = Math.floor(t * total);
+/** `duration` in ms; for the first `hold` of it (0 to 1) every letter is still a random glyph. */
+export function decode(el: Element, duration = 560, hold = 0) {
+    play(el, duration, (chars, t, now, offset, total) => {
+        const settled = Math.floor(Math.max(0, (t - hold) / (1 - hold)) * total);
         const seed = Math.floor(now / 45);
         return chars
             .map((ch, j) => {

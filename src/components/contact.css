@@ -1,83 +1,180 @@
 /*
- * Contact (Contact.tsx, ContactForm.tsx): the address in green, and a form
- * of bottom-ruled fields with one filled action.
+ * Round the mark of motes at the end (Contact.tsx): an arrow either side of it and, under it, the way in view in
+ * corner brackets between its neighbours, faded, as igloo's end. World.tsx says where the mark is (--mark-x, --mark-y).
  */
-.contact-address {
-  font-size: clamp(1.75rem, 3.4vw, 3.5rem);
-  color: var(--accent);
-  transition: opacity 180ms ease;
-}
-
-.contact-address:hover {
-  color: var(--fg);
-}
-
-/* The form: fields with only a bottom line, the way the rest of the page draws its rules. */
-.contact-form {
-  display: grid;
-  gap: 0.375rem;
-}
-
-.contact-label {
-  margin-top: 1.25rem;
-  color: var(--fg-dim);
-}
-
-.contact-input {
-  width: 100%;
-  padding: 0.5rem 0;
-  border: 0;
-  border-bottom: 1px solid var(--rule-strong);
-  background: transparent;
-  color: var(--fg);
-  font-size: 1rem;
-  line-height: 1.5;
-  transition: border-color 180ms ease;
-}
-
-.contact-input:hover {
-  border-bottom-color: var(--fg);
-}
-
-.contact-input:focus-visible {
-  outline: none;
-  border-bottom: 2px solid var(--fg);
-}
-
-.contact-note {
-  margin-top: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--fg-dim);
-}
-
-.contact-send {
-  display: inline-flex;
-  min-height: 3rem;
+.contact-dial {
+  display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: 1.25rem;
-  padding-inline: 1.125rem;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 0.8125rem;
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+
+.contact-dial-arrow {
+  position: relative;
+  width: 4.5rem;
+  height: 2.75rem;
+  color: var(--fg);
+  opacity: 0.85;
+  filter: drop-shadow(0 0 3px rgb(40 46 56 / 0.35));
   transition:
-    background-color 180ms ease,
-    color 180ms ease,
-    translate 140ms ease;
+    opacity 180ms ease,
+    translate 220ms ease;
 }
 
-.contact-send:hover {
-  background: var(--fg);
-  color: var(--surface);
+/* A hairline with a short barb at its end, pointing the way. */
+.contact-dial-arrow span,
+.contact-dial-arrow span::after {
+  position: absolute;
+  height: 1px;
+  background: currentColor;
 }
 
-.contact-send:active {
-  translate: 0 1px;
+.contact-dial-arrow span {
+  top: 50%;
+  right: 0;
+  left: 0;
 }
 
-/* The form sits on the globe: a panel of the page's dark behind it, so the fields read. */
-.contact-form-box {
-  padding: 1.25rem;
-  background: rgb(5 5 5 / 0.72);
-  border: 1px solid var(--rule);
+.contact-dial-arrow span::after {
+  content: "";
+  top: 0;
+  width: 0.85rem;
+}
+
+.contact-dial-arrow[data-dir="prev"] span::after {
+  left: 0;
+  transform-origin: left center;
+  rotate: -40deg;
+}
+
+.contact-dial-arrow[data-dir="next"] span::after {
+  right: 0;
+  transform-origin: right center;
+  rotate: 40deg;
+}
+
+.contact-dial-arrow:hover {
+  opacity: 1;
+}
+
+.contact-dial-arrow[data-dir="prev"]:hover {
+  translate: -0.35rem 0;
+}
+
+.contact-dial-arrow[data-dir="next"]:hover {
+  translate: 0.35rem 0;
+}
+
+.contact-dial-arrow:focus-visible,
+.contact-dial-current:focus-visible {
+  outline: 1px solid var(--fg);
+  outline-offset: 4px;
+}
+
+.contact-dial-names {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1.75rem;
+  white-space: nowrap;
+}
+
+.contact-dial-side {
+  color: var(--fg);
+  opacity: 0.35;
+}
+
+.contact-dial-side:first-child {
+  text-align: right;
+}
+
+/* The way in view, in four corner brackets. */
+.contact-dial-current {
+  position: relative;
+  padding: 0.9rem 1.6rem;
+  color: var(--fg);
+  background:
+    linear-gradient(currentColor, currentColor) top left / 0.6rem 1px no-repeat,
+    linear-gradient(currentColor, currentColor) top left / 1px 0.6rem no-repeat,
+    linear-gradient(currentColor, currentColor) top right / 0.6rem 1px no-repeat,
+    linear-gradient(currentColor, currentColor) top right / 1px 0.6rem no-repeat,
+    linear-gradient(currentColor, currentColor) bottom left / 0.6rem 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom left / 1px 0.6rem no-repeat,
+    linear-gradient(currentColor, currentColor) bottom right / 0.6rem 1px no-repeat,
+    linear-gradient(currentColor, currentColor) bottom right / 1px 0.6rem no-repeat;
+}
+
+/* On the stage: laid over the world round the mark, there only while the end is in view. */
+html[data-stage] .contact-dial {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+}
+
+html[data-stage] .contact-dial-arrow,
+html[data-stage] .contact-dial-names {
+  position: absolute;
+  top: var(--mark-y, 50%);
+  translate: -50% -50%;
+}
+
+html[data-stage] .contact-dial-arrow[data-dir="prev"] {
+  left: max(2.75rem, calc(var(--mark-x, 66%) - 18vw));
+}
+
+html[data-stage] .contact-dial-arrow[data-dir="next"] {
+  left: min(calc(100% - 2.75rem), calc(var(--mark-x, 66%) + 18vw));
+}
+
+html[data-stage] .contact-dial-arrow[data-dir="prev"]:hover {
+  translate: calc(-50% - 0.35rem) -50%;
+}
+
+html[data-stage] .contact-dial-arrow[data-dir="next"]:hover {
+  translate: calc(-50% + 0.35rem) -50%;
+}
+
+html[data-stage] .contact-dial-names {
+  top: calc(var(--mark-y, 50%) + min(27vh, 14rem));
+  left: var(--mark-x, 75%);
+}
+
+html[data-js]:not([data-flat]) .contact-dial {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 500ms ease,
+    visibility 0s linear 500ms;
+}
+
+html[data-js]:not([data-flat]) [data-active] .contact-dial {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 300ms, 0s;
+}
+
+html[data-stage] [data-active] .contact-dial :is(button, a) {
+  pointer-events: auto;
+}
+
+@media (max-width: 899px) {
+  html[data-stage] .contact-dial-arrow[data-dir="prev"] {
+    left: 2.25rem;
+  }
+
+  html[data-stage] .contact-dial-arrow[data-dir="next"] {
+    left: calc(100% - 2.25rem);
+  }
+
+  html[data-stage] .contact-dial-names {
+    top: calc(var(--mark-y, 25%) + 8rem);
+    gap: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contact-dial-arrow {
+    transition: none;
+  }
 }

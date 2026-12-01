@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Explore from "./Explore";
 
 /*
  * Only real work belongs here: the two apps are live, and the wearable was
@@ -13,11 +14,7 @@ import Link from "next/link";
  * threshold, the drop-test peak, the radio and the alarm are the thesis's
  * own numbers (see figures/lora/model.ts).
  *
- * Each project's machine is a working 3D wireframe of what it does
- * (WorkModel, Three.js, built to the sizes of the isometric drawings):
- * the CV maker as a printer feeding out a CV in the template its dial picks,
- * S.E.R.A. as a lens scanning down a chat and marking the sentences that
- * read oddly, the wearable taken apart on a cutting mat.
+ * In the 3D world (World.tsx) each project stands as a rune stone with its own sigil burning in it.
  *
  * A description's last two words are joined by a non-breaking space: on a
  * phone, text-pretty would otherwise still leave "Indonesian." on its own.
@@ -26,8 +23,6 @@ type Project = {
     title: string;
     subtitle: string;
     description: string;
-    /** The form its station of the 3D world takes (World.tsx, FORMS). */
-    machine: "cv" | "sera" | "wearable";
     href: string;
     /** What the button says; an external link gets ↗, a page of this site →. */
     action: string;
@@ -45,7 +40,6 @@ const projects: Project[] = [
         subtitle: "A CV builder that runs in the browser",
         description:
             "You fill in a form, and the preview lays your CV out on A4 pages as you type. Then you save it as a PDF from the print dialog, with selectable text and no watermark. It’s free and needs no account. The app is in English and Indonesian.",
-        machine: "cv",
         href: "https://fallord-cv-maker.vercel.app/",
         action: "Open the app",
         year: "2026",
@@ -76,7 +70,6 @@ const projects: Project[] = [
         subtitle: "Smart Emotional Relationship Adviser",
         description:
             "A web app for reading relationship chats. You paste in a conversation or upload screenshots of it, and it writes up the patterns it sees. After that you can keep asking it questions about the result. The app is in Indonesian.",
-        machine: "sera",
         href: "https://s-e-r-a-smart-emotional-relationshi.vercel.app/",
         action: "Open the app",
         year: "2026",
@@ -108,7 +101,6 @@ const projects: Project[] = [
         subtitle: "My thesis: an emergency alert system for the elderly",
         description:
             "A device worn at the waist in an elderly care home. It detects a fall on its own, has a button for calling help, and reaches the staff over LoRa, so it needs no phone and no Wi-Fi on the wearer. I built it and tested it on real hardware.",
-        machine: "wearable",
         href: "/writing/lora-emergency-alert-system",
         action: "Read the case study",
         year: "2026",
@@ -136,7 +128,7 @@ const projects: Project[] = [
 ];
 
 /**
- * The projects as stations of the 3D world (World.tsx): one block a screen tall each, its machine standing on the
+ * The projects as stations of the 3D world (World.tsx): one block a screen tall each, its rune stone standing on the
  * side across from its words (alternating), the camera gliding to it as the page scrolls. The words: which
  * project, its name set huge, what it is, what it does, the stack and the way in.
  */
@@ -148,12 +140,13 @@ export default function Works() {
                 return (
                     <div
                         key={project.title}
-                        data-world={project.machine}
-                        data-side={index % 2 ? "left" : "right"}
-                        data-label={`WORK_${String(index + 1).padStart(2, "0")}`}
-                        data-name={project.title.toUpperCase()}
-                        data-meta={`${project.year} · ${project.type.toUpperCase()}
-${project.live ? "LIVE · OPEN THE APP" : "READ THE CASE STUDY"}`}
+                        data-world="relic"
+                        data-seed={index + 1}
+                        // All on one side, so a crystal rolls straight up out of the frame and the next straight up into it.
+                        data-side="right"
+                        data-label={project.title}
+                        data-code={`RELIC_${["I", "II", "III", "IV", "V", "VI"][index] ?? index + 1}`}
+                        data-meta={`${project.year} · ${project.type}${project.live ? "\nLive" : ""}`}
                         className="w-block"
                     >
                         <div className="w-text">
@@ -161,11 +154,7 @@ ${project.live ? "LIVE · OPEN THE APP" : "READ THE CASE STUDY"}`}
                                 Work {String(index + 1).padStart(2, "0")} / {String(projects.length).padStart(2, "0")}
                             </p>
                             <h2 className="w-title display mt-4">{project.title}</h2>
-                            <p className="w-lead">
-                                <span className="text-[var(--fg)]">{project.subtitle}.</span> {project.description}
-                            </p>
-                            {/* What it does, by name only; the details are a click away. */}
-                            <p className="w-meta label">{project.features.map((f) => f.title).join(" · ")}</p>
+                            <p className="w-lead">{project.subtitle}.</p>
                             <div className="w-actions">
                                 {external ? (
                                     <a href={project.href} target="_blank" rel="noopener noreferrer" className="action" data-solid data-cursor="Open">
@@ -176,6 +165,27 @@ ${project.live ? "LIVE · OPEN THE APP" : "READ THE CASE STUDY"}`}
                                         {project.action} →
                                     </Link>
                                 )}
+                                {/* The whole of it, over the world: every feature with its detail, and what it is built with. */}
+                                <Explore title={project.title}>
+                                    <p className="label text-[var(--accent)]">
+                                        Work {String(index + 1).padStart(2, "0")} · {project.year} · {project.type}
+                                    </p>
+                                    <h3 className="display explore-title">{project.title}</h3>
+                                    <p className="explore-lead">{project.subtitle}.</p>
+                                    <p className="explore-desc">{project.description}</p>
+                                    <dl className="explore-list">
+                                        {project.features.map((f) => (
+                                            <div key={f.title}>
+                                                <dt className="display">{f.title}</dt>
+                                                <dd>
+                                                    {f.desc}
+                                                    {f.chain && <span className="explore-chain label">{f.chain.join(" → ")}</span>}
+                                                </dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                    <p className="label explore-stack">Built with: {project.stack.join(" · ")}</p>
+                                </Explore>
                                 <p className="label text-[var(--fg-dim)]">
                                     {project.year} · {project.type}
                                     {project.live && <span className="ml-2 text-[var(--live)]">● Live</span>}

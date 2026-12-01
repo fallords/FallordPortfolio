@@ -1,20 +1,17 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { onPortraitProgress } from "@/lib/portraitProgress";
 import { INTRO_FADE_MS, INTRO_MIN_MS } from "@/lib/intro";
 import { SITE_HOST } from "@/lib/site";
 
-const noopSubscribe = () => () => {};
 
 /**
- * The first-visit screen, kept as spare as the reference's: four faint
- * corners, the name at the top, one line across the middle on which an
- * green square travels from "Loading" to the site's address as the page
- * actually gets ready (the fonts, and on the home page the portrait's first
- * frames), and the percentage at the foot. It lifts as soon as both are in, and the
- * hero's entrance plays as it goes.
+ * The first-visit screen: the name in carved capitals in the mist, and a
+ * hairline under it that fills as the page actually gets ready (the fonts,
+ * and on the home page the 3D world's first frame). It lifts as soon as both
+ * are in, thinning away like fog, and the hero's entrance plays as it goes.
  *
  * Whether it shows at all, and the latest it may stay, are settled by
  * BOOT_SCRIPT in <head> before the first paint; this only ends it sooner.
@@ -24,8 +21,6 @@ const noopSubscribe = () => () => {};
 export default function IntroScreen() {
     const pathname = usePathname();
     const [progress, setProgress] = useState(0);
-    // The percentage is only known in the browser; the server renders none.
-    const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
     // Tells the boot script the app is running, so what waits on it stays hidden until revealed.
     useEffect(() => {
@@ -84,26 +79,12 @@ export default function IntroScreen() {
 
     return (
         <div className="intro" aria-hidden="true">
-            <span className="intro-corner" data-at="tl" />
-            <span className="intro-corner" data-at="tr" />
-            <span className="intro-corner" data-at="bl" />
-            <span className="intro-corner" data-at="br" />
-            <span className="intro-block" />
-            <p className="intro-name label">Fadhlan Bani</p>
-
-            {/* The line: the square travels from "Loading" to the address as the page gets ready. */}
-            <div className="intro-line label" style={{ "--p": progress } as React.CSSProperties}>
-                <span>Loading</span>
-                <span className="intro-track">
-                    <span className="intro-creep" />
-                    <span className="intro-square" />
-                </span>
-                <span>{SITE_HOST}</span>
-            </div>
-
-            <p className="intro-percent label tabular-nums">
-                ( <span className="text-[var(--fg)]">{hydrated ? String(Math.round(progress * 100)).padStart(3, "0") : "000"}%</span> )
-            </p>
+            <p className="intro-name display">Fadhlan Bani</p>
+            <span className="intro-track" style={{ "--p": progress } as React.CSSProperties}>
+                <span className="intro-creep" />
+                <span className="intro-fill" />
+            </span>
+            <p className="intro-host label">{SITE_HOST}</p>
         </div>
     );
 }

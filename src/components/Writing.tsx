@@ -51,11 +51,6 @@ export function Cover({ essay }: { essay: Essay }) {
 }
 const readLabel = (essay: Essay) => (essay.label === "Case study" ? "Read the case study" : "Read the essay");
 
-/* The form each piece's station of the 3D world takes (World.tsx, FORMS). */
-const MODEL: Record<string, "wearable" | "door"> = {
-    "lora-emergency-alert-system": "wearable",
-    "privacy-as-boundary-and-pretext": "door",
-};
 
 /** One piece's words: its facts in one line, its title (the link), its one sentence and the two ways in. */
 function PieceText({ essay }: { essay: Essay }) {
@@ -112,11 +107,12 @@ export default function Writing() {
             {essaysByYear.map((essay, i) => (
                 <div
                     key={essay.slug}
-                    data-world={MODEL[essay.slug] ?? "door"}
+                    data-world="tome"
+                    data-seed={i + 1}
                     data-side={i % 2 ? "left" : "right"}
-                    data-label={`WRITING_${String(i + 1).padStart(2, "0")}`}
-                    data-name={(essay.label ?? "Essay").toUpperCase()}
-                    data-meta={`${essay.year} · ${essay.readingTime.toUpperCase()} READ`}
+                    data-label={essay.title}
+                    data-code={`TOME_${["I", "II", "III", "IV", "V", "VI"][i] ?? i + 1}`}
+                    data-meta={`${essay.year} · ${essay.readingTime}`}
                     className="w-block"
                 >
                     <div className="w-text">

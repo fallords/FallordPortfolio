@@ -1,3 +1,4 @@
+import Explore from "./Explore";
 
 /*
  * Each capability carries the tools it is done with, so there is no separate
@@ -60,18 +61,28 @@ const services: { title: string; desc: string; tools: string[]; work: [string, s
 export default function About() {
     return (
         <section id="about" aria-label="What I do" className="w-section shell">
-            <div data-world="capabilities" data-side="left" data-label="CAPABILITIES" data-name={`${services.length} AREAS`} data-meta={"CODE · DESIGN · SYSTEMS\nAI · HARDWARE"} className="w-block">
+            <div data-world="runes" data-count={services.length} data-side="left" data-label="The crafts" className="w-block">
                 <div className="w-text">
                     <p className="w-kicker label">What I do · {services.length} areas</p>
                     <h2 className="w-title display mt-4">From the screen down to the board</h2>
-                    <ul className="w-list">
-                        {services.map((service) => (
-                            <li key={service.title}>
-                                <span className="w-list-head">{service.title}</span>
-                                <span className="w-list-note">{service.desc}</span>
-                            </li>
-                        ))}
-                    </ul>
+                    <p className="w-lead">{services.map((s) => s.title).join(" · ")}.</p>
+                    <div className="w-actions">
+                        <Explore title="What I do">
+                            <p className="label text-[var(--accent)]">What I do · {services.length} areas</p>
+                            <h3 className="display explore-title">From the screen down to the board</h3>
+                            <dl className="explore-list">
+                                {services.map((service) => (
+                                    <div key={service.title}>
+                                        <dt className="display">{service.title}</dt>
+                                        <dd>
+                                            {service.desc}
+                                            <span className="explore-chain label">{service.tools.join(" · ")}</span>
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </Explore>
+                    </div>
                 </div>
             </div>
         </section>
