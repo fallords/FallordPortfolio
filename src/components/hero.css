@@ -84,8 +84,8 @@
   opacity: 0.7;
 }
 
-/* On a phone the manifesto would cover the world: only the name, the links in a row, and the letter button. */
-@media (max-width: 767px) {
+/* On a phone or a tablet held upright the manifesto would cover the world: only the name and the links. */
+@media (max-width: 899px) {
   .hud-tr {
     top: auto;
     bottom: auto;
@@ -103,8 +103,10 @@
     gap: 0;
   }
 
+  /* A full finger's height to tap (44px), the rows still set close by drawing them into each other's margins. */
   .hud-nav a {
-    min-height: 1.75rem;
+    min-height: 2.75rem;
+    margin-block: -0.4rem;
     color: var(--fg-soft);
     text-shadow: 0 0 12px rgb(16 19 24 / 0.9);
   }

@@ -351,9 +351,10 @@ export function motes(mats: Mats, phone: boolean): Built {
     let ray: THREE.Ray | null = null;
     const stageRay = new THREE.Ray();
     const R = 0.75; // how far round the pointer's line of sight the motes give way
-    const SPRING = 0.03;
-    const FRICTION = 0.86;
-    const CURL = 0.0006;
+    const SPRING = 0.04; // firm, so the faster buzz still keeps the mark crisp
+    const FRICTION = 0.84;
+    const CURL = 0.0008;
+    const JITTER = 0.0015; // a random kick every frame: the buzz that keeps every mote alive
     return {
         group,
         parts: [],
@@ -392,7 +393,7 @@ export function motes(mats: Mats, phone: boolean): Built {
             const dx = ray ? ray.direction.x : 0;
             const dy = ray ? ray.direction.y : 0;
             const dz = ray ? ray.direction.z : 0;
-            const tc = time * 0.6;
+            const tc = time * 1.1;
             for (let i = 0; i < n; i++) {
                 const j = i * 3;
                 const k = still ? 1 : clamp01((t - t0 - delay[i]! * spread) / dur);
@@ -426,9 +427,15 @@ export function motes(mats: Mats, phone: boolean): Built {
                 const py = pos[j + 1]!;
                 const pz = pos[j + 2]!;
                 // A flowing stir that neither gathers nor spreads the motes: each axis moved only by the other two.
-                let ax = (hx - px) * SPRING + (Math.sin(py * 2.1 + tc) + Math.sin(pz * 1.7 - tc)) * CURL;
-                let ay = (hy - py) * SPRING + (Math.sin(pz * 1.9 + tc) + Math.sin(px * 2.3 + tc * 0.7)) * CURL;
-                let az = (hz - pz) * SPRING + (Math.sin(px * 1.8 - tc) + Math.sin(py * 2.5 + tc * 0.5)) * CURL;
+                // As igloo's creatures: never still. Every mote buzzes at random and is stirred by its own eddy; now and
+                // then one works loose (the spring slackens, the stir grows), drifts off, and is pulled back into the mark.
+                const ph = delay[i]! * 6.283;
+                const loose = Math.max(0, Math.sin(tc * 0.3 + ph * 5)) ** 6;
+                const pull = SPRING * (1 - loose * 0.88);
+                const stir = CURL * (1 + loose * 6);
+                let ax = (hx - px) * pull + (Math.sin(py * 3.1 + tc * 1.7 + ph) + Math.sin(pz * 2.3 - tc * 1.3)) * stir + (Math.random() - 0.5) * JITTER;
+                let ay = (hy - py) * pull + (Math.sin(pz * 2.9 + tc * 1.5 + ph) + Math.sin(px * 3.3 + tc * 0.9)) * stir + (Math.random() - 0.5) * JITTER;
+                let az = (hz - pz) * pull + (Math.sin(px * 2.7 - tc * 1.6 + ph) + Math.sin(py * 3.5 + tc * 1.1)) * stir + (Math.random() - 0.5) * JITTER;
                 // Motes near the pointer's line of sight are pushed aside; the spring brings them back.
                 if (ray) {
                     const wx = px - ox;

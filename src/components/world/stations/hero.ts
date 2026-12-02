@@ -293,13 +293,13 @@ export function moor(length: number, phone: boolean, mats: Mats, windMap: THREE.
         shader.uniforms.uSkyLow = { value: SKY_LOW };
         shader.uniforms.uSkyHigh = { value: SKY_HIGH };
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;")
-            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;")
+            .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nvarying float vUpG;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvUpG = normalize(mat3(modelMatrix) * objectNormal).y;")
             .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
         shader.fragmentShader = shader.fragmentShader
             .replace(
                 "#include <common>",
-                `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;${CELL}`,
+                `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nvarying float vUpG;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;${CELL}`,
             )
             .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
             .replace(
@@ -322,7 +322,13 @@ diffuseColor.rgb *= 1.0 - smoothstep(0.62, 0.8, texture2D(tWind, vGround.xz * 0.
 vec2 wAlong = vec2(${WIND.x}, ${WIND.y});
 vec2 sCoord = vec2(dot(vGround.xz, wAlong) * 0.04, dot(vGround.xz, vec2(-wAlong.y, wAlong.x)) * 0.7);
 float sas = texture2D(tWind, sCoord).r * 0.6 + texture2D(tWind, sCoord * vec2(2.3, 2.9) + 0.5).r * 0.4;
-diffuseColor.rgb *= 0.84 + smoothstep(0.3, 0.7, sas) * 0.26;`,
+diffuseColor.rgb *= 0.84 + smoothstep(0.3, 0.7, sas) * 0.26;
+// Not all white: blue-grey shade in the hollows, wind-scoured grey crust, and dark stone breaking through on the steep.
+float hol = texture2D(tWind, vGround.xz * 0.035 + 0.11).r;
+diffuseColor.rgb *= mix(vec3(0.78, 0.83, 0.92), vec3(1.0), smoothstep(0.25, 0.65, hol));
+float steep = 1.0 - smoothstep(0.72, 0.93, vUpG);
+float rk = texture2D(tWind, vGround.xz * vec2(0.6, 1.8) + 0.2).r;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.35, 0.37) * (0.75 + rk * 0.5), steep * smoothstep(0.35, 0.6, rk) * 0.9);`,
             )
             .replace(
                 "#include <fog_fragment>",

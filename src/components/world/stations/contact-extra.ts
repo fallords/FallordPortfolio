@@ -206,7 +206,7 @@ void main() {
     vec3 n = vec3(uv.x, -uv.y, sqrt(1.0 - r2));
     float ramp = max(0.0, dot(normalize(vec3(-0.35, 0.75, 0.55)), n));
     vec3 c = mix(vec3(0.3, 0.35, 0.43), vec3(0.93, 0.96, 1.0), ramp);
-    float fast = smoothstep(0.012, 0.045, vSpeed);
+    float fast = smoothstep(0.03, 0.09, vSpeed);
     c = mix(c, vec3(1.25, 1.3, 1.4), fast * fast);
     c = mix(c, vec3(1.2), uWhite);
     gl_FragColor = vec4(c, uOpacity * (1.0 - 0.5 * fast));

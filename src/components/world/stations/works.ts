@@ -127,7 +127,7 @@ void main() {
             .replace("#include <common>", "#include <common>\nvarying vec3 vIce;\nuniform vec3 uHit;\nuniform float uR;")
             .replace(
                 "#include <emissivemap_fragment>",
-                "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.78, 0.86, 1.0) * (1.0 - smoothstep(0.0, 0.3 + uR * 0.35, distance(vIce, uHit))) * min(uR, 1.0) * 0.3;",
+                "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.78, 0.86, 1.0) * (1.0 - smoothstep(0.0, 0.15 + uR * 0.5, distance(vIce, uHit))) * min(uR * 2.5, 1.0) * 0.3;",
             );
     };
     // Where the pointer meets the faces, found against the crystal's own triangles (in the pivot's space).
@@ -207,8 +207,9 @@ void main() {
         hovered: () => over,
         tick: (time, t) => {
             // A slow turn through the stretch, with a slower sway and bob of its own.
-            pivot.rotation.y = -0.35 + smooth(s) * 0.8 + Math.sin(time * 0.18 + seed) * 0.08;
-            pivot.rotation.z = (0.07 - s * 0.05) * lean;
+            // Scrolling does not turn it: only a slow sway of its own.
+            pivot.rotation.y = -0.35 + Math.sin(time * 0.18 + seed) * 0.08;
+            pivot.rotation.z = 0.07 * lean;
             pivot.rotation.x = 0.05 + Math.sin(time * 0.3 + seed) * 0.025;
             pivot.position.y = mid + Math.sin(time * 0.6 + seed) * 0.05;
 
@@ -231,7 +232,8 @@ void main() {
             // The spread: following the pointer softly, growing over about two seconds while it stays, shrinking faster.
             const u = netMat.uniforms;
             if (over) (u.uHit!.value as THREE.Vector3).lerp(at2, u.uR!.value > 0 ? 0.12 : 1);
-            u.uR!.value = over ? Math.min(3.2, u.uR!.value + dt * 1.5) : Math.max(0, u.uR!.value - dt * 2.4);
+            // A small patch only, as igloo's: lit round the point under the pointer, not spreading over the crystal.
+            u.uR!.value = over ? Math.min(0.4, u.uR!.value + dt * 1.6) : Math.max(0, u.uR!.value - dt * 1.6);
             hover += ((over ? 1 : 0) - hover) * 0.07;
             plexus.set(hover, smooth(clamp01(s / 0.8)));
 

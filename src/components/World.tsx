@@ -37,6 +37,9 @@ import "./world.css";
  */
 
 /** What stands at a station, by the block's `data-world`. */
+/** Phones and tablets (narrow, or touch first): no cut pass, no refraction, fewer particles, lower resolution. */
+const LIGHT = "(max-width: 1023px), (pointer: coarse)";
+
 function stationOf(el: HTMLElement, mats: Mats, phone: boolean): Built {
     const kind = el.dataset.world;
     const n = Number(el.dataset.count) || 4;
@@ -180,7 +183,7 @@ export default function World() {
         let renderer: THREE.WebGLRenderer;
         try {
             // No multisampling on a phone: its screen is dense enough, and the cost is high there.
-            renderer = new THREE.WebGLRenderer({ antialias: !matchMedia("(max-width: 767px)").matches, powerPreference: "high-performance" });
+            renderer = new THREE.WebGLRenderer({ antialias: !matchMedia(LIGHT).matches, powerPreference: "high-performance" });
         } catch {
             document.documentElement.setAttribute("data-flat", "");
             reportPortraitProgress(1);
@@ -193,7 +196,8 @@ export default function World() {
         // From here the page no longer scrolls: it is a stage, and the wheel, a swipe or the keys move along the path.
         root.setAttribute("data-stage", "");
         window.scrollTo(0, 0);
-        const phone = window.matchMedia("(max-width: 767px)").matches;
+        // Phones and tablets get the lighter world (see LIGHT).
+        const phone = window.matchMedia(LIGHT).matches;
         const still = window.matchMedia("(prefers-reduced-motion: reduce)");
         let dpr = Math.min(window.devicePixelRatio, phone ? 1 : 1.5);
         renderer.setPixelRatio(dpr);
@@ -376,7 +380,7 @@ export default function World() {
             // Arrived at the end, the reader does not slide straight on round to the keep.
             if (at - k < CHOREO - 0.02) return k === N - 1 && blocks[k]?.dataset.world === "motes" ? 0.35 : 1;
             if (blocks[N - 1]?.dataset.world === "motes" && k === N - 2) return 0.035;
-            return blocks[k]?.dataset.world === "relic" && blocks[k + 1]?.dataset.world === "relic" ? 0.35 : 0.5;
+            return blocks[k]?.dataset.world === "relic" && blocks[k + 1]?.dataset.world === "relic" ? 0.25 : 0.32;
         };
         let target = 0;
         // The path's speed, in stations a second, as igloo scrolls: the wheel adds to it, friction takes it away.
@@ -575,7 +579,7 @@ export default function World() {
             const v = VIEWS[blocks[k]?.dataset.world ?? ""] ?? { x: 0, y: 3, z: NEAR, ty: -0.7, roll: 0 };
             // A phone's screen is tall and narrow: the camera stands further back and nearer the middle, so the piece
             // is seen whole in the upper half, above the words.
-            return w < 768 ? { ...v, x: v.x * 0.35, y: v.y * 1.15, z: v.z * 1.6, ty: v.ty - 0.3 } : v;
+            return w < 900 ? { ...v, x: v.x * 0.35, y: v.y * 1.15, z: v.z * 1.6, ty: v.ty - 0.3 } : v;
         };
         const corner = overlay.querySelector<HTMLElement>("[data-corner]")!;
         const counter = overlay.querySelector<HTMLElement>("[data-count]")!;
@@ -596,10 +600,13 @@ export default function World() {
             else root.removeAttribute("data-void");
             const el = blocks[k]!;
             el.setAttribute("data-active", "");
+            // All the station's words come in as igloo's do: their letters run through random glyphs, then settle.
+            // (Not the explore panel hidden among them: scrambled now, it would be caught mid-way if opened.)
+            el.querySelectorAll(".w-text > :not(.w-actions), .w-actions > a, .w-text .explore-open").forEach((x) => decode(x, 2400, 0.4));
             corner.innerText = el.dataset.label ?? "";
             counter.innerText = `${ROMAN[k] ?? k + 1} / ${ROMAN[N - 1] ?? N}`;
-            decode(corner, 1600, 0.35);
-            decode(counter, 1600, 0.35);
+            decode(corner, 2400, 0.4);
+            decode(counter, 2400, 0.4);
             // The frame's link for the part in view is marked (the certificates belong under the crafts).
             const id = el.closest("section[id]")?.id;
             const own = id === "certificates" ? "about" : id;
@@ -672,7 +679,7 @@ export default function World() {
                     target += (goal - target) * (1 - Math.exp(-dt * 1.3 * pace()));
                 }
             }
-            fu += (target - fu) * (moving ? 1 - Math.exp(-dt * 1.2) : 1);
+            fu += (target - fu) * (moving ? 1 - Math.exp(-dt * 0.9) : 1);
             const vel = dt ? (fu - prevF) / dt : 0;
             // Round the loop: both brought back into 0..N together, so nothing between them changes.
             const lap = Math.floor(Math.min(target, fu) / N);
@@ -953,7 +960,7 @@ export default function World() {
                 c.root.style.visibility = near > 0.01 ? "visible" : "hidden";
                 // As they come into view, the callouts' letters settle out of random glyphs.
                 const shown = near > 0.01;
-                if (shown && !c.shown) c.parts.forEach((part) => decode(part.el, 1800, 0.4));
+                if (shown && !c.shown) c.parts.forEach((part) => decode(part.el, 2400, 0.4));
                 c.shown = shown;
                 if (near <= 0.01) return;
                 const viewCam = cut && cut.progress >= 0.5 ? camB : camera;

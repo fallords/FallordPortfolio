@@ -73,8 +73,8 @@ function jumble(word: string[]) {
     return out;
 }
 
-export function shuffle(el: Element) {
-    play(el, 750, (chars, t) => {
+export function shuffle(el: Element, duration = 750) {
+    play(el, duration, (chars, t) => {
         let out = "";
         let word: string[] = [];
         const flush = () => {

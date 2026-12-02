@@ -1,16 +1,14 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { FLOOR, EMBER, hash, fbm, Mats, glowSprite, clamp01 } from "../kit";
+import { FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
 
 /*
  * What keeps the hero alive once the keep has formed: the moor round it (boulders, drifts, the mountains behind),
- * the wind (spindrift skimming the ground, the banners bending with it), smoke from the keep and the
- * torches at its gate.
+ * the wind (spindrift skimming the ground) and smoke from the keep.
  */
 
 /** The way the wind blows over the moor, in the ground's plane (x, z): from the back left toward the front right. */
 export const WIND = new THREE.Vector2(0.92, 0.39);
-const YAW = -Math.atan2(WIND.y, WIND.x);
 
 /**
  * Gusts, shared by every shader that moves with the wind. drift(t) is how far the wind has carried things by time t;
@@ -144,13 +142,17 @@ type Shared = { wind: THREE.IUniform; reveal: THREE.IUniform; windMap: THREE.Tex
 
 /** A rough boulder: an icosahedron pushed about by noise and flattened underneath. */
 function boulder() {
-    const geo = new THREE.IcosahedronGeometry(1, 1);
+    // Many small faces, pushed by noise at three sizes and cut into flat fractured planes by a coarse step: a real
+    // broken rock, not a soft lump.
+    const geo = new THREE.IcosahedronGeometry(1, 4);
     const p = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
         const x = p.getX(i);
         const y = p.getY(i);
         const z = p.getZ(i);
-        const k = 1 + (fbm(x * 1.5 + 3, y * 1.5 + z * 1.1, 3, 21) - 0.5) * 0.8;
+        const big = fbm(x * 1.2 + 3, y * 1.2 + z * 0.9, 3, 21) - 0.5;
+        const fine = fbm(x * 5 + 7, y * 5 - z * 4, 2, 22) - 0.5;
+        const k = 1 + Math.round(big * 6) / 6 * 0.9 + fine * 0.12;
         p.setXYZ(i, x * k, (y < 0 ? y * 0.4 : y) * k, z * k);
     }
     geo.computeVertexNormals();
@@ -183,8 +185,8 @@ export function moorDressing(phone: boolean, mats: Mats, shared: Shared, height:
             .replace("#include <begin_vertex>", `#include <begin_vertex>${GROW}\ntransformed *= grow;`);
         shader.fragmentShader = shader.fragmentShader
             .replace("#include <common>", "#include <common>\nvarying float vUp;")
-            // Snow over all but the steep sides.
-            .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb * 1.25, vec3(0.86, 0.89, 0.93), smoothstep(0.15, 0.6, vUp) * 0.9);");
+            // Dark weathered stone; snow only on the tops that face the sky.
+            .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb * 0.8, vec3(0.86, 0.89, 0.93), smoothstep(0.6, 0.9, vUp) * 0.8);");
     };
     rockMat.customProgramCacheKey = () => "hero-rocks";
     const rocks = new THREE.InstancedMesh(boulder(), rockMat, nRocks);
@@ -813,46 +815,10 @@ void main() {
 }
 
 /**
- * Life on the keep: banners on poles atop the towers and the keep, flapping downwind; a thin smoke from the keep's
- * middle carried off by the wind; two small torches at the gate. They come up once the stone has set and go as it
- * parts, since they would hang in the air among the flying blocks.
+ * Life on the keep: a thin smoke from the keep's middle carried off by the wind, coming up once the stone has set.
  */
 export function keepLife(mats: Mats) {
     const group = new THREE.Group();
-    const S = 0.55;
-    const T = 2.1 * S;
-    const poles = [
-        { x: -T, z: -T, y: FLOOR + 1.25, h: 0.85, f: 0.8 },
-        { x: T, z: -T, y: FLOOR + 1.25, h: 0.85, f: 0.8 },
-        { x: T, z: T, y: FLOOR + 1.25, h: 0.85, f: 0.8 },
-        { x: -T, z: T, y: FLOOR + 1.25, h: 0.85, f: 0.8 },
-        { x: 0, z: 0, y: FLOOR + 1.9, h: 1.25, f: 1.2 },
-    ];
-    const poleGeo = new THREE.CylinderGeometry(0.012, 0.018, 1, 5, 1);
-    poleGeo.translate(0, 0.5, 0);
-    const poleMesh = new THREE.InstancedMesh(poleGeo, mats.wood, poles.length);
-    const flagGeo = new THREE.PlaneGeometry(0.42, 0.24, 10, 3);
-    flagGeo.translate(0.21, 0, 0); // hoisted at its left edge
-    const time = { value: 0 };
-    const flagMat = new THREE.MeshStandardMaterial({ color: 0x3d2a2b, roughness: 0.95, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 1 });
-    flagMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uTime = time;
-        shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\nuniform float uTime;${GUST}`).replace(
-            "#include <begin_vertex>",
-            `#include <begin_vertex>
-// The cloth ripples outward from the pole, harder and faster in the gusts, drooping in the lulls.
-float k = transformed.x / 0.42;
-float ph = instanceMatrix[3].x * 3.0 + instanceMatrix[3].z * 2.0;
-float g = gustAt(uTime);
-float w = drift(uTime) * 7.0;
-transformed.z += sin(transformed.x * 15.0 - w + ph) * 0.045 * k * (0.5 + 0.5 * g);
-transformed.y += sin(transformed.x * 8.0 - w * 0.6 + ph) * 0.012 * k - k * k * 0.06 * (1.9 - g);`,
-        );
-    };
-    flagMat.customProgramCacheKey = () => "hero-flags";
-    const flagMesh = new THREE.InstancedMesh(flagGeo, flagMat, poles.length);
-    flagMesh.frustumCulled = poleMesh.frustumCulled = false;
-
     // Smoke: a few soft puffs rising from the keep's hearth and leaning off downwind.
     const PUFFS = 18;
     const smokePos = new Float32Array(PUFFS * 3);
@@ -866,37 +832,15 @@ transformed.y += sin(transformed.x * 8.0 - w * 0.6 + ph) * 0.012 * k - k * k * 0
     );
     smoke.frustumCulled = false;
 
-    // Torches either side of the gate.
-    const torches = [-0.42, 0.42].map((x) => {
-        const g = glowSprite(mats, EMBER, 0.6, 0);
-        g.position.set(x, FLOOR + 0.55, T + 0.15);
-        return g;
-    });
-
-    group.add(poleMesh, flagMesh, smoke, ...torches);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const still = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const v = new THREE.Vector3();
-    const s = new THREE.Vector3();
+    group.add(smoke);
     return {
         group,
-        /** spin: the keep's turn about its axis, undone here so the banners and the smoke follow the world's wind. */
+        /** spin: the keep's turn about its axis, undone here so the smoke follows the world's wind. */
         tick: (now: number, t: number, spin: number) => {
-            time.value = now;
             const up = clamp01((t - 4.8) / 0.9);
             const life = 1 - (1 - up) ** 3;
             group.visible = life > 0.001;
             if (!group.visible) return;
-            q.setFromEuler(e.set(0, YAW - spin, 0));
-            poles.forEach((p, i) => {
-                m.compose(v.set(p.x, p.y, p.z), still, s.set(1, p.h * life, 1));
-                poleMesh.setMatrixAt(i, m);
-                m.compose(v.set(p.x, p.y + p.h * life - 0.09 * p.f, p.z), q, s.setScalar(p.f * 0.6 * life));
-                flagMesh.setMatrixAt(i, m);
-            });
-            poleMesh.instanceMatrix.needsUpdate = flagMesh.instanceMatrix.needsUpdate = true;
             // The wind's way in the keep's own turned space.
             const wx = WIND.x * Math.cos(spin) + WIND.y * Math.sin(spin);
             const wz = -WIND.x * Math.sin(spin) + WIND.y * Math.cos(spin);
@@ -910,10 +854,6 @@ transformed.y += sin(transformed.x * 8.0 - w * 0.6 + ph) * 0.012 * k - k * k * 0
             }
             smokeGeo.attributes.position!.needsUpdate = true;
             smokeGeo.attributes.color!.needsUpdate = true;
-            torches.forEach((g, i) => {
-                const flicker = 0.6 + 0.22 * Math.sin(now * 13 + i * 3) * Math.sin(now * 7.3 + i) + 0.1 * Math.sin(now * 23 + i * 5);
-                (g.material as THREE.SpriteMaterial).opacity = flicker * life;
-            });
         },
     };
 }
