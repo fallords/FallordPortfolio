@@ -84,12 +84,20 @@ html[data-stage] .w-text {
 }
 
 @media (max-width: 899px) {
+  /* On a phone or a tablet: more room at the sides and over the corners below, and a deeper shade behind the words. */
+  html[data-stage] .w-text {
+    right: 1.5rem;
+    bottom: 6.75rem;
+    left: 1.5rem;
+    width: auto; /* between the two edges: a set width of 100% would push it past the right one */
+  }
+
   html[data-stage] .w-text::before {
     content: "";
     position: absolute;
     z-index: -1;
-    inset: -4rem -1.25rem -6.5rem;
-    background: linear-gradient(to top, rgb(74 82 96 / 0.6) 45%, transparent);
+    inset: -6rem -1.5rem -7rem;
+    background: linear-gradient(to top, rgb(40 45 54 / 0.72) 40%, rgb(40 45 54 / 0.3) 75%, transparent);
     opacity: 0;
     transition: opacity 500ms ease;
   }
@@ -718,7 +726,8 @@ html[data-flight] :is(.w-text, .contact-dial, .w-callout) {
   transition: opacity 300ms ease;
 }
 
-/* On a phone or a tablet every link and button among a station's words is a full finger wide and tall (44px). */
+/* On a phone or a tablet every link and button among a station's words is a full finger wide and tall (44px), and
+   the actions share the row, each as wide as it can be. */
 @media (max-width: 899px) {
   html[data-stage] .w-text :is(a, button) {
     display: inline-flex;
@@ -726,5 +735,35 @@ html[data-flight] :is(.w-text, .contact-dial, .w-callout) {
     min-height: 2.75rem;
     align-items: center;
     justify-content: center;
+  }
+
+  html[data-stage] .w-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  html[data-stage] .w-actions > :is(a, button) {
+    min-width: 0;
+    padding-inline: 0.75rem;
+    text-align: center;
+  }
+
+  /* Anything that is not an action (a line of facts) takes a row of its own. */
+  html[data-stage] .w-actions > :not(a, button) {
+    grid-column: 1 / -1;
+  }
+
+  html[data-stage] .w-actions .explore-open {
+    border: 1px solid rgb(255 255 255 / 0.3);
+  }
+
+  .w-title {
+    font-size: clamp(2rem, 7.5vw, 2.75rem);
+  }
+
+  .w-lead {
+    margin-top: 0.75rem;
+    font-size: 1rem;
   }
 }

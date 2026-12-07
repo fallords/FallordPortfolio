@@ -182,8 +182,7 @@ export default function World() {
         if (!host || !overlay) return;
         let renderer: THREE.WebGLRenderer;
         try {
-            // No multisampling on a phone: its screen is dense enough, and the cost is high there.
-            renderer = new THREE.WebGLRenderer({ antialias: !matchMedia(LIGHT).matches, powerPreference: "high-performance" });
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
         } catch {
             document.documentElement.setAttribute("data-flat", "");
             reportPortraitProgress(1);
@@ -199,7 +198,8 @@ export default function World() {
         // Phones and tablets get the lighter world (see LIGHT).
         const phone = window.matchMedia(LIGHT).matches;
         const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-        let dpr = Math.min(window.devicePixelRatio, phone ? 1 : 1.5);
+        // A phone's screen is dense: drawn at 1:1 it looks soft. 1.5 is sharp, and the quality step brings it down if slow.
+        let dpr = Math.min(window.devicePixelRatio, 1.5);
         renderer.setPixelRatio(dpr);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         // Held down: the mist stays pale, the pieces in it read darker and more solid against it.
@@ -449,7 +449,6 @@ export default function World() {
         // The camera's way into the end (see flyPortal): seven points, set each frame, joined by one smooth curve.
         const flight = new THREE.CatmullRomCurve3(Array.from({ length: 7 }, () => new THREE.Vector3()), false, "centripetal");
         let rollStep = -1; // how far the projects have rolled from one to the next, -1 when they are not rolling
-        const ROLL = 4; // how far a stone rolls, up out of the frame or up into it
         let px = 0;
         let py = 0;
         let movedAt = -1e9;
@@ -913,7 +912,10 @@ export default function World() {
                 if (rollStep >= 0 && (st.k === from || st.k === next)) {
                     const here = stations[from]!.home;
                     const up = st.k === from ? rollStep : rollStep - 1;
-                    st.group.position.set(st.home.x, here.y + up * ROLL, here.z);
+                    // Far enough to start and end wholly out of the frame: half the view's height at the relic's
+                    // distance, plus the crystal's own half height and a margin.
+                    const roll = Math.tan((camera.fov * Math.PI) / 360) * viewOf(st.k).z + 2.2;
+                    st.group.position.set(st.home.x, here.y + up * roll, here.z);
                     // Rolling up through the frame with the scroll, as igloo's crystals pass: turning over about the
                     // horizontal, its foot coming up toward the camera as it rises (and back down, scrolling back).
                     st.group.rotation.x = -up * Math.PI * 0.55;

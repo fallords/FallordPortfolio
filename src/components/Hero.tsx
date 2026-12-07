@@ -1,13 +1,6 @@
 import { Chars } from "./motion/Split";
+import HudNav from "./HudNav";
 import "./hero.css";
-
-const NAV = [
-    { label: "Work", href: "#work" },
-    { label: "Experience", href: "#experience" },
-    { label: "Crafts", href: "#about" },
-    { label: "Writing", href: "#writing" },
-    { label: "Contact", href: "#contact" },
-];
 
 /*
  * The frame round the whole stage, laid out the way igloo.inc frames its own: the name and the year in the upper
@@ -33,20 +26,7 @@ export default function Hero() {
                 <p className="hud-manifesto">
                     I build web apps, AI tools and firmware for small boards, and I design them first. Open to work.
                 </p>
-                <nav aria-label="Primary" className="hud-nav">
-                    <ul>
-                        {NAV.map((n, i) => (
-                            <li key={n.href}>
-                                <a href={n.href} className="label">
-                                    <span aria-hidden="true" className="hud-num">
-                                        {["I", "II", "III", "IV", "V"][i]}
-                                    </span>
-                                    {n.label}
-                                </a>
-                            </li>
-                        ))}
-                    </ul>
-                </nav>
+                <HudNav />
             </div>
 
             {/* The first station of the 3D world: the keep, raised block by block as the page opens. */}
