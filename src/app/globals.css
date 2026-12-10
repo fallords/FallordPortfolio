@@ -486,22 +486,15 @@ button:not(:disabled),
  * JavaScript off, on a repeat visit or under reduced motion there is nothing
  * to see and nothing to wait for.
  */
-.intro {
-  position: fixed;
-  inset: 0;
+.veil.intro {
   z-index: 100;
   display: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5rem;
-  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae);
   transition:
     opacity 650ms var(--ease-in-out) 450ms,
     filter 650ms var(--ease-in-out) 450ms;
 }
 
-html[data-intro="leaving"] .intro {
+html[data-intro="leaving"] .veil.intro {
   opacity: 0;
   filter: blur(12px);
 }
@@ -512,16 +505,9 @@ html[data-intro="done"] {
   --intro-wait: 650ms;
 }
 
-html[data-intro="show"] .intro,
-html[data-intro="leaving"] .intro {
+html[data-intro="show"] .veil.intro,
+html[data-intro="leaving"] .veil.intro {
   display: flex;
-}
-
-.intro-name {
-  font-size: clamp(1.75rem, 5vw, 3rem);
-  letter-spacing: 0.12em;
-  color: #fff;
-  text-shadow: 0 1px 14px rgb(52 60 72 / 0.5);
 }
 
 /* The hairline: a slow creep until the page reports, then the real progress (--p). */
@@ -529,7 +515,7 @@ html[data-intro="leaving"] .intro {
   position: relative;
   width: min(18rem, 60vw);
   height: 1px;
-  background: var(--rule-strong);
+  background: rgb(255 255 255 / 0.3);
 }
 
 .intro-fill {
@@ -550,8 +536,232 @@ html[data-intro="leaving"] .intro {
   animation: intro-creep 1500ms cubic-bezier(0.1, 0.7, 0.3, 1) both;
 }
 
-.intro-host {
-  color: rgb(255 255 255 / 0.8);
+
+/*
+ * The veil (Veil.tsx): the one look of every screen outside the world, the intro, the wait between pages, the
+ * error pages and the 404. The world's mist over its field of dots, a HUD bracket in each corner, the title in
+ * carved capitals with a soft shadow, and the torchlight amber only on the hairline and what is pointed at.
+ */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6rem 1.5rem;
+  overflow: hidden;
+  text-align: center;
+  color: #fff;
+  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae);
+}
+
+/* The field of dots the world floats in. */
+.veil::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.55) 1px, transparent 1.6px);
+  background-size: 4rem 4rem;
+  background-position: center;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Two banks of mist crossing slowly, the way the void's mist drifts behind the pieces. */
+.veil-mist {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse 40% 25% at 30% 40%, rgb(255 255 255 / 0.35), transparent 70%),
+    radial-gradient(ellipse 35% 22% at 70% 65%, rgb(255 255 255 / 0.28), transparent 70%);
+  animation: veil-drift 18s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes veil-drift {
+  from {
+    transform: translate3d(-4%, 1%, 0);
+  }
+  to {
+    transform: translate3d(4%, -2%, 0);
+  }
+}
+
+/* The HUD's corner brackets: four short L's, drawn with gradients so no extra elements are needed. */
+.veil-frame {
+  --b: rgb(255 255 255 / 0.6);
+  --l: 1.25rem;
+  position: absolute;
+  inset: 1.25rem;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--b), var(--b)) top left / var(--l) 1px,
+    linear-gradient(var(--b), var(--b)) top left / 1px var(--l),
+    linear-gradient(var(--b), var(--b)) top right / var(--l) 1px,
+    linear-gradient(var(--b), var(--b)) top right / 1px var(--l),
+    linear-gradient(var(--b), var(--b)) bottom left / var(--l) 1px,
+    linear-gradient(var(--b), var(--b)) bottom left / 1px var(--l),
+    linear-gradient(var(--b), var(--b)) bottom right / var(--l) 1px,
+    linear-gradient(var(--b), var(--b)) bottom right / 1px var(--l);
+  background-repeat: no-repeat;
+}
+
+.veil-corner,
+.veil-status,
+.veil-mark {
+  position: absolute;
+  margin: 0;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.veil-corner {
+  top: 2.25rem;
+  left: 2.5rem;
+}
+
+.veil-status {
+  bottom: 2.25rem;
+  left: 2.5rem;
+}
+
+.veil-mark {
+  bottom: 2.25rem;
+  right: 2.5rem;
+}
+
+.veil-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: 40rem;
+}
+
+.veil-label {
+  margin: 0;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.veil-title {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 4rem);
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 14px rgb(52 60 72 / 0.5);
+}
+
+.veil-text {
+  margin: 0;
+  max-width: 28rem;
+  font-size: var(--step-body);
+  line-height: 1.6;
+  color: rgb(255 255 255 / 0.9);
+  text-shadow: 0 1px 8px rgb(52 60 72 / 0.35);
+}
+
+.veil-code {
+  margin: 0;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.veil-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* A button as the contact dial's link: hairline box, engraved word, amber when pointed at. */
+.veil-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 8.5rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(255 255 255 / 0.55);
+  background: rgb(255 255 255 / 0.06);
+  color: #fff;
+  white-space: nowrap;
+  backdrop-filter: blur(4px);
+  transition:
+    border-color 200ms ease,
+    color 200ms ease,
+    background-color 200ms ease;
+}
+
+.veil-btn:hover,
+.veil-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgb(16 19 24 / 0.2);
+}
+
+.veil-btn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/*
+ * A page to read in the same mist (the writing pages): it scrolls, so the mist, the dots and the brackets stay
+ * put behind it, and the text turns to dark slate ink, which reads over long paragraphs where white would not.
+ */
+.veil-page {
+  --fg: #161b22;
+  --fg-soft: #262d37;
+  --fg-muted: #3d4550;
+  --fg-dim: #4c5561;
+  --rule: rgb(22 27 34 / 0.14);
+  --rule-strong: rgb(22 27 34 / 0.28);
+  --surface: #d3d8df;
+  /* Amber darkened for text on the pale mist (about 4.6:1). */
+  --gold: #8a5410;
+  --accent-text: #8a5410;
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  color: var(--fg);
+  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae) fixed;
+}
+
+.veil-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.55) 1px, transparent 1.6px);
+  background-size: 4rem 4rem;
+  background-position: center;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.veil-page > .veil-mist,
+.veil-page > .veil-frame {
+  position: fixed;
+  z-index: -1;
+}
+
+.veil-page > .veil-frame {
+  top: calc(var(--bar-h) + 1rem);
+}
+
+@media (max-width: 640px) {
+  .veil-corner,
+  .veil-status {
+    left: 1.75rem;
+  }
+  .veil-mark {
+    right: 1.75rem;
+  }
+  .veil-frame {
+    inset: 0.75rem;
+  }
 }
 
 @keyframes intro-creep {
@@ -703,20 +913,9 @@ html.has-crosshair .crosshair-word[data-on]:not([data-away]) {
   clip-path: inset(0);
 }
 
-/* Between pages (PageLoading): fills the view under the sticky header. */
-.page-loading {
-  position: fixed;
-  inset: 3rem 0 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  background: var(--surface);
-}
-
-@media (min-width: 768px) {
-  .page-loading {
-    top: 3.5rem;
-  }
+/* Between pages (PageLoading): the veil, over everything, while the next page is on its way. */
+.veil.page-loading {
+  z-index: 95;
 }
 
 /* PageLoading's line: a short gold segment running along a rule. */

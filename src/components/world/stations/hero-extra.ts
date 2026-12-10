@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
 
 /*
- * What keeps the hero alive once the keep has formed: the moor round it (boulders, drifts, the mountains behind),
+ * What keeps the hero alive once the keep has formed: the moor round it (drifts, the mountains behind),
  * the wind (spindrift skimming the ground) and smoke from the keep.
  */
 
@@ -61,9 +61,9 @@ export const SKY_LOW = new THREE.Color(0xafb6c7);
 export const SKY_HIGH = new THREE.Color(0xd1d6e3);
 
 /*
- * The moor's height round the keep, baked into a small texture by moor() (bakeGround) for what skims over it in a
- * shader (the spindrift): a square GROUND_SPAN wide centred on the keep, 0..1 standing for GROUND_LOW to
- * GROUND_LOW + GROUND_RANGE. Until it is baked it reads as level ground.
+ * The moor's height round the keep, baked in Blender with the moor (public/hero/ground-height.png, set by moor()), for
+ * what skims over it in a shader (the spindrift): a square GROUND_SPAN wide centred on the keep, 0..1 standing for
+ * GROUND_LOW to GROUND_LOW + GROUND_RANGE. Until it has loaded it reads as level ground.
  */
 const GROUND_SPAN = 56;
 const GROUND_LOW = FLOOR - 4;
@@ -71,19 +71,6 @@ const GROUND_RANGE = 12;
 const level = new THREE.DataTexture(new Uint8Array([85, 85, 85, 255]), 1, 1);
 level.needsUpdate = true;
 export const GROUND: THREE.IUniform<THREE.Texture> = { value: level };
-
-export function bakeGround(height: (x: number, z: number) => number, size = 128) {
-    const data = new Uint8Array(size * size * 4);
-    for (let j = 0; j < size; j++)
-        for (let i = 0; i < size; i++) {
-            const h = height(((i + 0.5) / size - 0.5) * GROUND_SPAN, ((j + 0.5) / size - 0.5) * GROUND_SPAN);
-            data.fill(Math.round(255 * clamp01((h - GROUND_LOW) / GROUND_RANGE)), (j * size + i) * 4, (j * size + i) * 4 + 4);
-        }
-    const tex = new THREE.DataTexture(data, size, size);
-    tex.magFilter = tex.minFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    GROUND.value = tex;
-}
 
 /**
  * Snow blown up against the keep: a sheet laid over the level ground round it, lifted into banks along the foot of
@@ -133,83 +120,19 @@ vec2 cellOf(vec2 p) { return (floor(p / 0.6) + 0.5) * 0.6; }
 float cellHash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
 float reachOf(vec2 c, sampler2D wind) { return length(c) + texture2D(wind, c * 0.07).r * 3.5 + cellHash(c) * 0.8; }`;
 
-/** How far the intro wave has reached an instance (the ground's ragged radius): 0 before it, 1 once it has passed. */
-const GROW = `
-vec3 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-float grow = clamp((uReveal - reachOf(cellOf(at.xz), tWind) - 1.0) / 2.0, 0.0, 1.0);`;
-
-type Shared = { wind: THREE.IUniform; reveal: THREE.IUniform; windMap: THREE.Texture };
-
-/** A rough boulder: an icosahedron pushed about by noise and flattened underneath. */
-function boulder() {
-    // Many small faces, pushed by noise at three sizes and cut into flat fractured planes by a coarse step: a real
-    // broken rock, not a soft lump.
-    const geo = new THREE.IcosahedronGeometry(1, 4);
-    const p = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        const y = p.getY(i);
-        const z = p.getZ(i);
-        const big = fbm(x * 1.2 + 3, y * 1.2 + z * 0.9, 3, 21) - 0.5;
-        const fine = fbm(x * 5 + 7, y * 5 - z * 4, 2, 22) - 0.5;
-        const k = 1 + Math.round(big * 6) / 6 * 0.9 + fine * 0.12;
-        p.setXYZ(i, x * k, (y < 0 ? y * 0.4 : y) * k, z * k);
-    }
-    geo.computeVertexNormals();
-    return geo;
-}
+export type Shared = { wind: THREE.IUniform; reveal: THREE.IUniform; windMap: THREE.Texture };
 
 /**
- * The dressing of the moor round the keep, in world space: a few big boulders half sunk in the snow, far apart, and a
- * range of mountains behind fading into the mist. Each boulder grows in with the square of ground under it, so the
- * reveal still reads; the mountains dissolve in at its end.
+ * The dressing of the moor round the keep, in world space: a range of mountains behind fading into the mist, and the
+ * numerals of the opening. The mountains dissolve in at the end of the reveal.
  */
-export function moorDressing(phone: boolean, mats: Mats, shared: Shared, height: (x: number, z: number) => number) {
+export function moorDressing(phone: boolean, shared: Shared) {
     const group = new THREE.Group();
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const v = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    const c = new THREE.Color();
-
-    // Boulders: few, of mixed sizes, well apart, sunk to half their height and mostly under snow.
-    const nRocks = phone ? 14 : 22;
-    const rockMat = mats.dark.clone();
-    rockMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uReveal = shared.reveal;
-        shader.uniforms.tWind = { value: shared.windMap };
-        shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", `#include <common>\nuniform float uReveal;\nuniform sampler2D tWind;\nvarying float vUp;${CELL}`)
-            .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvUp = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal).y;")
-            .replace("#include <begin_vertex>", `#include <begin_vertex>${GROW}\ntransformed *= grow;`);
-        shader.fragmentShader = shader.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying float vUp;")
-            // Dark weathered stone; snow only on the tops that face the sky.
-            .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb * 0.8, vec3(0.86, 0.89, 0.93), smoothstep(0.6, 0.9, vUp) * 0.8);");
-    };
-    rockMat.customProgramCacheKey = () => "hero-rocks";
-    const rocks = new THREE.InstancedMesh(boulder(), rockMat, nRocks);
-    rocks.receiveShadow = true;
-    for (let i = 0; i < nRocks; i++) {
-        // Spread round the keep by the golden angle, so no two fall together.
-        const a = i * 2.39996 + hash(i, 41) * 0.6;
-        const r = 4 + Math.sqrt((i + 0.5) / nRocks) * 16 + hash(i, 42) * 1.5;
-        const x = Math.cos(a) * r;
-        const z = Math.sin(a) * r;
-        const k = 0.25 + hash(i, 43) ** 2 * 0.95;
-        e.set((hash(i, 44) - 0.5) * 0.5, hash(i, 45) * 6.3, (hash(i, 46) - 0.5) * 0.5);
-        m.compose(v.set(x, height(x, z) - k * 0.45, z), q.setFromEuler(e), s.set(k * (0.9 + hash(i, 47) * 0.6), k * (0.6 + hash(i, 48) * 0.5), k * (0.9 + hash(i, 49) * 0.5)));
-        rocks.setMatrixAt(i, m);
-        rocks.setColorAt(i, c.setScalar(0.75 + hash(i, 50) * 0.35));
-    }
-    rocks.computeBoundingSphere();
-
     // The mountains behind the keep: sharp crests, snow on the gentle slopes, dark rock on the steep, the mist thick
     // at their feet and thinner at the tops, so they stand as pale shapes rather than vanishing in the fog.
     const MW = 150;
     const MD = 30;
-    const mgeo = new THREE.PlaneGeometry(MW, MD, phone ? 90 : 160, phone ? 12 : 20);
+    const mgeo = new THREE.PlaneGeometry(MW, MD, phone ? 160 : 360, phone ? 24 : 48);
     mgeo.rotateX(-Math.PI / 2);
     const mp = mgeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < mp.count; i++) {
@@ -221,10 +144,12 @@ export function moorDressing(phone: boolean, mats: Mats, shared: Shared, height:
         const peaks = (1 - Math.abs(fbm(x * 0.1 + 7, 4.1, 3, 19) * 2 - 1)) ** 2.5;
         const body = Math.sin(Math.PI * Math.min(1, d * 1.25)) ** 0.8;
         const detail = fbm(x * 0.25, z * 0.25, 4, 17) - 0.5;
-        mp.setY(i, FLOOR - 1.5 + (3 + crest * 13 + peaks * 9) * body + detail * 2.6 * body);
+        // Fine gullies and spurs running down the faces, so the slopes read as eroded rock rather than smooth folds.
+        const gully = (1 - Math.abs(fbm(x * 0.6, z * 0.35, 3, 23) * 2 - 1)) ** 2 - 0.4;
+        mp.setY(i, FLOOR - 1.5 + (3 + crest * 13 + peaks * 9) * body + detail * 2.6 * body + gully * 1.4 * body);
     }
     mgeo.computeVertexNormals();
-    const mountMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 1, flatShading: true });
+    const mountMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 1 });
     mountMat.onBeforeCompile = (shader) => {
         shader.uniforms.uReveal = shared.reveal;
         shader.uniforms.uWind = shared.wind;
@@ -258,7 +183,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), min(hazeAt(vFogDepth, vMW
     const mountains = new THREE.Mesh(mgeo, mountMat);
     mountains.position.z = -23 - MD / 2;
 
-    group.add(rocks, mountains, numerals(shared));
+    group.add(mountains, numerals(shared));
     return group;
 }
 

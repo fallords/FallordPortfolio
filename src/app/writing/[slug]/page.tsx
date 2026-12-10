@@ -81,7 +81,10 @@ export default async function EssayPage({
     const summary = summaryOf(essay);
 
     return (
-        <main>
+        // The reading page in the veil's mist (globals.css, .veil-page), dark ink on it for the long text.
+        <main className="veil-page">
+            <span className="veil-mist" aria-hidden="true" />
+            <span className="veil-frame" aria-hidden="true" />
             <ReadingProgress />
 
             {/* One column at the body's measure, so the whole piece reads top to bottom; only a figure is let out wider. */}

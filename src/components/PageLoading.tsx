@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import Veil from "./Veil";
 
 /** Where a click is headed, for the label. */
 const labelFor = (pathname: string) => (pathname.startsWith("/writing/") ? "Writing" : pathname === "/" ? "Home" : "Page");
@@ -74,19 +75,16 @@ export default function PageLoading() {
 
     return (
         // A quick fade: the page behind shows through while it runs.
-        <div role="status" className="page-loading fade-in" style={{ "--delay": "150ms", animationDuration: "250ms" } as React.CSSProperties}>
-            <div className="shell grid-12 w-full">
-                <div className="col-span-4 md:col-span-6 md:col-start-4">
-                    <p className="text-xs text-[var(--gold)]">{labelFor(target)}</p>
-                    <p aria-hidden="true" className="mt-3 font-display text-[2.75rem] font-medium leading-none tracking-[-0.04em] text-[var(--fg)] md:text-6xl">
-                        Fadhlan Bani
-                    </p>
-                    <div aria-hidden="true" className="mt-10 h-px w-full overflow-hidden bg-[var(--rule)]">
-                        <div className="loading-bar h-full w-1/3 bg-[var(--gold)]" />
-                    </div>
-                    <p className="mt-3 text-xs text-[var(--fg-dim)]">Loading</p>
-                </div>
-            </div>
-        </div>
+        <Veil
+            role="status"
+            className="page-loading fade-in"
+            label={labelFor(target)}
+            title="Fadhlan Bani"
+            status="Loading"
+        >
+            <span aria-hidden="true" className="intro-track overflow-hidden">
+                <span className="loading-bar absolute inset-y-0 left-0 w-1/3 bg-[var(--accent)]" />
+            </span>
+        </Veil>
     );
 }

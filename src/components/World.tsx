@@ -17,6 +17,7 @@ import { seals } from "./world/stations/certs";
 import { tome } from "./world/stations/writing";
 import { MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
 import { CutPass, voidBackground } from "./world/post";
+import { drift } from "./world/drift";
 import { CHOREO, GAP, NEAR, FLOOR, MIST, VOID, hash, noiseTexture, softTexture, Mats, BOX, Built, clamp01 } from "./world/kit";
 import "./world.css";
 
@@ -257,7 +258,7 @@ export default function World() {
             return { el, ...st, k, x: 0, base: 1, since: -1, hover: 0, home: new THREE.Vector3() };
         });
         const length = N * GAP;
-        const land = moor(length, phone, mats, windMap);
+        const land = moor(phone, windMap);
         scene.add(land);
         const sky = skyDome();
         scene.add(sky);
@@ -285,6 +286,12 @@ export default function World() {
             banks.push({ s: b, v: 0.15 + hash(i, 7) * 0.25, x0 });
         }
 
+        // From the banners to the stone circle the camera flies one path over the gap instead of cutting (see flyOver);
+        // broken rock and mist hang along it so the move is felt.
+        const glideK = blocks.findIndex((b, i) => b.dataset.world === "banners" && blocks[i + 1]?.dataset.world === "runes");
+        const way = drift(mats, phone);
+        scene.add(way.group);
+
         // Snow falling, sparse and slow.
         const count = phone ? 500 : 3500;
         const flakes = new Float32Array(count * 3);
@@ -293,14 +300,17 @@ export default function World() {
         flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
         scene.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
 
-        /** Points the sun at a station, so its shadows fall there. */
+        /** Points the sun at a station, so its shadows fall there; or `t` of the way on to station `k2`. */
         const sunP = new THREE.Vector3();
-        const sunAt = (k: number) => {
+        const sunQ = new THREE.Vector3();
+        const sunAt = (k: number, k2 = k, t = 0) => {
             const st = stations[Math.max(0, Math.min(N - 1, k))];
-            if (!st) return;
+            const st2 = stations[Math.max(0, Math.min(N - 1, k2))];
+            if (!st || !st2) return;
             // The end's floor lies deep below its station's origin (STAGE): the light goes down there with it.
             const p = sunP.copy(st.group.position);
             if (st.el.dataset.world === "motes") p.add(STAGE);
+            if (t > 0) p.lerp(sunQ.copy(st2.group.position), t);
             sun.target.position.set(p.x, p.y + FLOOR, p.z);
             // Low and from the side: it rakes across the faces, so every chisel mark and joint casts a shadow.
             sun.position.set(p.x - 9, p.y + 4.5, p.z + 2.5);
@@ -309,6 +319,7 @@ export default function World() {
             rim.position.set(p.x + 6, p.y + 5, p.z - 8);
             rim.target.updateMatrixWorld();
         };
+        let sunFor = -1; // how far the sun has gone from `from` to `next` during a flight with one camera, -1 when the cut decides
         let from = 0;
         let next = 1; // the station the change from `from` goes to: after the end, the keep again
         let composer: EffectComposer | null = null;
@@ -320,8 +331,15 @@ export default function World() {
                 if (cut && cut.progress > 0 && cut.progress < 1 && next !== from) {
                     stations[from]!.group.visible = !which;
                     stations[next]!.group.visible = !!which;
+                    // Cutting to the banners, the circle and the rock beyond them are already there in the new view.
+                    if (next === glideK) {
+                        stations[glideK + 1]!.group.visible = !!which;
+                        way.group.visible = !!which;
+                    }
+                    if (from === glideK + 1) way.group.visible = !which;
                 }
-                sunAt(which ? next : from);
+                if (sunFor >= 0) sunAt(from, next, sunFor);
+                else sunAt(which ? next : from);
                 setVoid((which ? next : from) > 0);
                 sky.position.copy(which ? camB.position : camera.position);
                 sky.updateMatrixWorld();
@@ -333,6 +351,16 @@ export default function World() {
 
         let w = 0;
         let h = 0;
+        /**
+         * The middle of the flight from the banners (`a`) to the stone circle (`b`), into out[1..4]: round the banners'
+         * column low on its far side, up past its crown, high over the gap, then down and round onto the circle.
+         */
+        const overWay = (a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3[]) => {
+            out[1]!.set(a.x + 5.5, a.y + FLOOR + 2.4, a.z + 3.5);
+            out[2]!.set(a.x + 4.5, a.y + FLOOR + 6, a.z - 3);
+            out[3]!.set((a.x + b.x) / 2 + 2, a.y + FLOOR + 8.5, (a.z + b.z) / 2 + 1);
+            out[4]!.set(b.x + 4, b.y + FLOOR + 7.5, b.z + 3.5);
+        };
         const measure = () => {
             w = window.innerWidth;
             h = window.innerHeight;
@@ -356,6 +384,13 @@ export default function World() {
                 st.group.position.set(st.x, st.k ? VOID + (wide ? 0 : 1.1) : 0, -st.k * GAP);
                 st.home.copy(st.group.position);
             });
+            if (glideK >= 0) {
+                const a = stations[glideK]!.group.position;
+                const b = stations[glideK + 1]!.group.position;
+                const pts = [a.clone(), ...Array.from({ length: 4 }, () => new THREE.Vector3()), b.clone()];
+                overWay(a, b, pts);
+                way.place(a, b, new THREE.CatmullRomCurve3(pts.slice(1, 5)).getSpacedPoints(40));
+            }
         };
         measure();
         window.addEventListener("resize", measure);
@@ -380,6 +415,7 @@ export default function World() {
             // Arrived at the end, the reader does not slide straight on round to the keep.
             if (at - k < CHOREO - 0.02) return k === N - 1 && blocks[k]?.dataset.world === "motes" ? 0.35 : 1;
             if (blocks[N - 1]?.dataset.world === "motes" && k === N - 2) return 0.035;
+            if (k === glideK) return 0.18;
             return blocks[k]?.dataset.world === "relic" && blocks[k + 1]?.dataset.world === "relic" ? 0.25 : 0.32;
         };
         let target = 0;
@@ -448,6 +484,14 @@ export default function World() {
         const lookAt = new THREE.Vector3();
         // The camera's way into the end (see flyPortal): seven points, set each frame, joined by one smooth curve.
         const flight = new THREE.CatmullRomCurve3(Array.from({ length: 7 }, () => new THREE.Vector3()), false, "centripetal");
+        // The camera's way from the banners over to the stone circle (see flyOver): five points, set each frame.
+        const overGap = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
+        // And where the eyes go meanwhile, on a curve of its own, so the view turns as smoothly as the camera moves.
+        const gaze = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
+        const henge = new THREE.Vector3();
+        // The flight's camera as last drawn: each frame it eases toward where the curve says, so steps of the wheel
+        // never jolt it. Unset (null) when not flying over.
+        let glide: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
         let rollStep = -1; // how far the projects have rolled from one to the next, -1 when they are not rolling
         let px = 0;
         let py = 0;
@@ -671,7 +715,8 @@ export default function World() {
                 const k0 = Math.floor(target + 1e-6);
                 const u = target - k0;
                 // Not inside the portal: there the reader goes on or back only by scrolling.
-                if (u > CHOREO + 1e-4 && pace() >= 0.1) {
+                // Nor in the flight over to the stone circle: stopped there, the camera stays where it is.
+                if (u > CHOREO + 1e-4 && pace() >= 0.1 && ((k0 % N) + N) % N !== glideK) {
                     // Past a third of the change the way the reader was going, it carries on; short of that, it goes back.
                     const into = (u - CHOREO) / (1 - CHOREO);
                     const goal = (lastDir > 0 ? into > 0.33 : into > 0.67) ? k0 + 1 : k0 + CHOREO;
@@ -743,10 +788,9 @@ export default function World() {
                 pl.copy(MARK_CENTRE).applyMatrix4(mw);
                 // At rest: straight before the mark and a little above it. On a phone the words fill the lower half:
                 // the camera stands farther back and lower, so the mark is seen up in the top half.
-                const turn = u >= 1 ? sNow * 0.3 : 0;
+                // No turn once there: the reader should end square on the mark, however far they scroll.
                 const narrow = w < 900;
-                const dist = narrow ? 10 : 7.6;
-                pa.set(dist * Math.sin(turn), narrow ? -1 : 0.55, dist * Math.cos(turn)).add(pl);
+                pa.set(0, narrow ? -1 : 0.55, narrow ? 10 : 7.6).add(pl);
                 ahead.set(0, narrow ? -1.9 : -0.15, 0).add(pl);
                 if (u <= 0) {
                     pose(camera, N - 2, 0, sNow);
@@ -794,6 +838,51 @@ export default function World() {
                 // The floor and the motes come up as the camera turns to look down on them through the gates.
                 return u <= 0 ? 0 : clamp01((u - 0.06) / 0.12);
             };
+            /**
+             * From the banners to the stone circle, one camera on one curve instead of the cut: up and round past the
+             * banners' crown, high over the gap through the mist and the hanging rock, then banking down onto the circle
+             * from above and settling into its own view. `u` 0..1 along it.
+             */
+            const flyOver = (u: number, sNow: number) => {
+                const a = stations[from]!.group.position;
+                const b = stations[next]!.group.position;
+                pose(camB, next, 0);
+                pose(camera, from, 0, sNow);
+                p0.set(0, 0, -8).applyQuaternion(camera.quaternion).add(camera.position);
+                ahead.set(0, 0, -8).applyQuaternion(camB.quaternion).add(camB.position);
+                const g = overGap.points;
+                g[0]!.copy(camera.position);
+                overWay(a, b, g);
+                g[5]!.copy(camB.position);
+                henge.set(b.x, b.y + FLOOR, b.z);
+                // The eyes hold on the column while the camera goes round it, so it turns against the mist behind;
+                // then they hand over across the gap to the circle and settle into its own view. Always on something
+                // five or more away, so the view never whips.
+                const l = gaze.points;
+                l[0]!.copy(p0);
+                l[1]!.set(a.x, a.y + FLOOR + 2.2, a.z);
+                l[2]!.set(a.x, a.y + FLOOR + 3.4, a.z);
+                l[3]!.copy(a).lerp(b, 0.7).setY(b.y + FLOOR + 0.5);
+                l[4]!.copy(henge);
+                l[5]!.copy(ahead);
+                overGap.getPointAt(u, camPos);
+                gaze.getPointAt(u, lookAt);
+                camera.position.copy(camPos);
+                camera.lookAt(lookAt);
+                // The lens widens a little at the top of the arc, so the height and the gap are felt, and closes again.
+                camera.fov = 40 + Math.sin(Math.PI * u) ** 2 * 9;
+                camera.updateProjectionMatrix();
+                // A little bank into the turn, most at the top of the arc and none at either end.
+                camera.rotateZ(roll + Math.sin(Math.PI * u) ** 2 * 0.07);
+                // Eased toward that, most in the middle of the flight; at either end it is exact, so the views meet.
+                if (!glide) glide = { p: camera.position.clone(), q: camera.quaternion.clone() };
+                const hold = Math.sin(Math.PI * u) * Math.exp(-dt * 3);
+                glide.p.lerp(camera.position, 1 - hold);
+                glide.q.slerp(camera.quaternion, 1 - hold);
+                camera.position.copy(glide.p);
+                camera.quaternion.copy(glide.q);
+                camera.updateMatrixWorld();
+            };
             let now0: number;
             // Where along the path: the station (from), how far through its own stretch (s), how far into the change (tp).
             from = Math.max(0, Math.min(N - 1, Math.floor(f + 1e-6)));
@@ -811,8 +900,29 @@ export default function World() {
             const atEnd = lastIsMotes && from === N - 1;
             const flying = lastIsMotes && from === N - 2;
             // No words while the camera flies through the portal: only the rings, as igloo's.
-            root.toggleAttribute("data-flight", flying && tp > 0.06 && tp < 0.93);
-            if (flying) {
+            const gliding = from === glideK && next === glideK + 1;
+            root.toggleAttribute("data-flight", (flying || gliding) && tp > 0.06 && tp < 0.93);
+            sunFor = -1;
+            // The rock hangs in view the whole time at the banners and at the circle, so it neither pops in when the flight
+            // starts nor vanishes once there; it leaves only with the circle's own view, in the cut to the next station.
+            way.group.visible = glideK >= 0 && (from === glideK || from === glideK + 1);
+            if (way.group.visible) way.tick(time);
+            if (!gliding && glide) {
+                glide = null;
+                camera.fov = 40;
+                camera.updateProjectionMatrix();
+            }
+            if (gliding) {
+                if (cut) cut.progress = 0;
+                flyOver(tp, s);
+                now0 = tp >= 0.5 ? next : from;
+                // The light goes over with the camera, not all at once.
+                sunFor = tp;
+                if (!cut) {
+                    setVoid(true);
+                    sunAt(from, next, tp);
+                }
+            } else if (flying) {
                 if (cut) cut.progress = 0;
                 THROUGH.value = flyPortal(tp, s);
                 now0 = tp >= 0.9 ? N - 1 : from;
@@ -892,8 +1002,9 @@ export default function World() {
 
             stations.forEach((st) => {
                 // Only the station in view is drawn, and the next one while the change to it runs.
-                // The end's gates hang in the mist already from the last writing station on, so nothing pops in.
-                const early = st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes";
+                // The end's gates hang in the mist already from the last writing station on, and the stone circle from the
+                // banners on, so nothing pops in.
+                const early = (st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes") || (st.k === glideK + 1 && from === glideK);
                 st.group.visible = st.k === from || (st.k === next && (changing > 0.001 || early));
                 if (!st.group.visible) return;
                 if (st.since < 0) st.since = time;

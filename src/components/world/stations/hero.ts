@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { FLOOR, hash, smooth, fbm, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
-import { keepLife, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, bakeGround, CELL, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
+import { keepLife, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, Shared, CELL, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
 
 /**
  * The keep's blocks, moved here rather than by the kit, as igloo's are:
@@ -244,92 +245,81 @@ export function castle(mats: Mats, phone = false): Built {
 }
 
 /**
- * The moor: the keep on a low rise, level where it stands and falling away round it into soft dunes, a few boulders on the
- * slopes; level and rough along the path beyond, rising into ridges away from it, mountains behind, fading into mist.
+ * Where the baked maps lie on the moor. The moor was made in Blender (eroded hills, snow filling the hollows and blown
+ * off the crests, drifts in the lee of the rocks, a trodden path to the gate) and its colour and normals baked over a
+ * 96 m square round the keep. The texels are packed round the keep, each axis by x = c + s·sinh(k(t − t0)) for t
+ * 0..1 across the map, so the near snow gets fine texels and the fog the coarse ones. The shader inverts this from the
+ * world position: exact everywhere, where the decimated mesh's own texture coordinates would bend on big triangles.
  */
-export function moor(length: number, phone: boolean, mats: Mats, windMap: THREE.Texture) {
-    const W = 90;
-    const L = length + 80;
-    const z0 = -length / 2 + 10; // where the ground sits along the path; the keep is at the world's origin
-    /** The ground's height at a point given in the world (the keep at 0, 0). */
-    const height = (x: number, zw: number) => {
-        const z = zw - z0;
-        const r = Math.hypot(x, zw);
-        // Near the keep the side ridges give way to open moor, so it stands on its rise rather than in a valley.
-        const near = 1 - smooth(clamp01((r - 7) / 9));
-        const away = smooth(clamp01((Math.abs(x) - 4.5) / 12)) * (1 - near);
-        const ridge = 1 - Math.abs(fbm(x * 0.06, z * 0.06, 4, 3) * 2 - 1);
-        const rough = fbm(x * 0.5, z * 0.5, 4, 5) - 0.5;
-        const fine = fbm(x * 1.7, z * 1.7, 3, 8) - 0.5;
-        const pad = smooth(clamp01((r - 2.3) / 1.2)); // 0 on the level ground the keep stands on
-        const fall = smooth(clamp01((r - 2.6) / 8.4)) * (1 - smooth(clamp01((r - 14) / 10)));
-        // Rolling dunes, growing from nothing at the rise's edge to big soft hills further out, and low ridges carved
-        // across the wind (crests at right angles to it, as wind-blown snow lies).
-        const open = smooth(clamp01((r - 3) / 7));
-        const dune = (fbm(x * 0.09 + 3, zw * 0.09, 3, 7) - 0.45) * (0.9 + 2.6 * smooth(clamp01((r - 8) / 14)));
-        const along = x * WIND.x + zw * WIND.y;
-        const across = -x * WIND.y + zw * WIND.x;
-        const carved = (1 - Math.abs(fbm(along * 0.22, across * 0.06, 3, 9) * 2 - 1)) ** 2 * 0.35;
-        return FLOOR - 0.03 - 0.12 * pad + rough * (0.06 + pad * (0.3 + away * 1.4)) + fine * 0.16 * pad * near + away * (ridge * 9 + 1) - 1.1 * fall + (dune + carved) * open;
-    };
-    // As fine on a phone as on a desktop: coarser, the keep's level rise shows as a raw slab with cliff edges.
-    const geo = new THREE.PlaneGeometry(W, L, 120, Math.round(L / 0.75));
-    geo.rotateX(-Math.PI / 2);
-    const p = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i) + z0));
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xa9b0bb, roughness: 1, bumpMap: mats.stone.bumpMap, bumpScale: 4 });
-    mat.bumpMap = mats.stone.bumpMap!.clone();
-    mat.bumpMap.repeat.set(W / 3, L / 3);
-    mat.bumpMap.needsUpdate = true;
-    // wind: the clock (World sets it). reveal: the radius the intro wave has reached from the keep (World sets it,
-    // 0 until the keep has formed, then out past the mist, then 999 for good).
-    const wind = { value: 0 };
-    const reveal = { value: 0 };
-    mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uWind = wind;
-        shader.uniforms.tWind = { value: windMap };
-        shader.uniforms.uReveal = reveal;
-        shader.uniforms.uSkyLow = { value: SKY_LOW };
-        shader.uniforms.uSkyHigh = { value: SKY_HIGH };
-        shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nvarying float vUpG;")
-            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvUpG = normalize(mat3(modelMatrix) * objectNormal).y;")
-            .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
-        shader.fragmentShader = shader.fragmentShader
-            .replace(
-                "#include <common>",
-                `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nvarying float vUpG;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;${CELL}`,
-            )
-            .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
-            .replace(
-                "#include <clipping_planes_fragment>",
-                `#include <clipping_planes_fragment>
-// igloo's opening: the ground spreads out from the keep in square steps with a ragged front, a few squares running
-// ahead of it on their own; nothing but the mist and the survey lines beyond it.
+const WARP = { k: 4.5, x: { c: 1.5, s: 10.227212677666422, t0: 0.5067939639970462 }, z: { c: 3.0, s: 8.805004310967579, t0: 0.6248675091775164 } };
+const warpGLSL = (v: string, w: { c: number; s: number; t0: number }) => `(${w.t0.toFixed(6)} + asinh((${v} - ${w.c.toFixed(3)}) / ${w.s.toFixed(6)}) / ${WARP.k.toFixed(2)})`;
+
+/**
+ * igloo's opening, for the ground and the rocks on it: the ground spreads out from the keep in square steps with a
+ * ragged front, a few squares running ahead of it on their own; nothing but the mist and the survey lines beyond it.
+ * Gives the fragment shader vGround (the world position) and gCell / behind (the square and how far the wave is past it).
+ */
+function revealed(shader: THREE.WebGLProgramParametersWithUniforms, shared: Shared, extra = "") {
+    shader.uniforms.uWind = shared.wind;
+    shader.uniforms.tWind = { value: shared.windMap };
+    shader.uniforms.uReveal = shared.reveal;
+    shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
+    shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;${extra}${CELL}`)
+        .replace(
+            "#include <clipping_planes_fragment>",
+            `#include <clipping_planes_fragment>
 vec2 gCell = cellOf(vGround.xz);
 float behind = uReveal - reachOf(gCell, tWind);
 if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > -1.6)) discard;`,
-            )
+        );
+}
+
+/**
+ * The moor: the keep on a low rise, level where it stands and falling away round it into wind-carved snow, boulders
+ * and stones half sunk in it with drifts in their lee, a path trodden to the gate, eroded hills either side with dark
+ * rock breaking through on the crests and the steep, rising into mountains behind, fading into mist. The ground and
+ * its rocks are Blender's (public/hero/terrain.glb, a lighter one on a phone), loaded once; until they come, or if
+ * they never do, the baked snow lies on a flat sheet. `length` (the path's) and `mats` are no longer needed: the moor
+ * is only drawn at the keep, and its rocks bring their own colour.
+ */
+export function moor(phone: boolean, windMap: THREE.Texture) {
+    const wind = { value: 0 };
+    const reveal = { value: 0 };
+    const shared = { wind, reveal, windMap };
+    const loader = new THREE.TextureLoader();
+    const map = (url: string) => {
+        const tex = loader.load(url);
+        tex.anisotropy = 8; // the snow is seen at a low slant
+        return tex;
+    };
+    const albedo = map("/hero/snow-albedo.jpg");
+    albedo.colorSpace = THREE.SRGBColorSpace;
+    const normals = map("/hero/snow-normal.jpg");
+    // The ground's height round the keep, for the spindrift (hero-extra GROUND); level ground until it arrives.
+    loader.load("/hero/ground-height.png", (tex) => (GROUND.value = tex));
+
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
+    mat.onBeforeCompile = (shader) => {
+        revealed(shader, shared, `\nuniform sampler2D tAlbedo;\nuniform sampler2D tNormal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;`);
+        shader.uniforms.tAlbedo = { value: albedo };
+        shader.uniforms.tNormal = { value: normals };
+        shader.uniforms.uSkyLow = { value: SKY_LOW };
+        shader.uniforms.uSkyHigh = { value: SKY_HIGH };
+        shader.fragmentShader = shader.fragmentShader
+            .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
             .replace(
                 "#include <color_fragment>",
                 `#include <color_fragment>
-// Drifts of snow lying in patches, and darker bare rock showing through here and there.
-float sn = texture2D(tWind, vGround.xz * 0.09).r * 0.7 + texture2D(tWind, vGround.xz * 0.5 + 0.3).r * 0.3;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), smoothstep(0.5, 0.64, sn) * 0.45);
-diffuseColor.rgb *= 1.0 - smoothstep(0.62, 0.8, texture2D(tWind, vGround.xz * 0.23 + 0.37).r) * 0.35;
-// Sastrugi: the snow carved by the wind into long low ridges running with it, faint light and shade in streaks.
-vec2 wAlong = vec2(${WIND.x}, ${WIND.y});
-vec2 sCoord = vec2(dot(vGround.xz, wAlong) * 0.04, dot(vGround.xz, vec2(-wAlong.y, wAlong.x)) * 0.7);
-float sas = texture2D(tWind, sCoord).r * 0.6 + texture2D(tWind, sCoord * vec2(2.3, 2.9) + 0.5).r * 0.4;
-diffuseColor.rgb *= 0.84 + smoothstep(0.3, 0.7, sas) * 0.26;
-// Not all white: blue-grey shade in the hollows, wind-scoured grey crust, and dark stone breaking through on the steep.
-float hol = texture2D(tWind, vGround.xz * 0.035 + 0.11).r;
-diffuseColor.rgb *= mix(vec3(0.78, 0.83, 0.92), vec3(1.0), smoothstep(0.25, 0.65, hol));
-float steep = 1.0 - smoothstep(0.72, 0.93, vUpG);
-float rk = texture2D(tWind, vGround.xz * vec2(0.6, 1.8) + 0.2).r;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.35, 0.37) * (0.75 + rk * 0.5), steep * smoothstep(0.35, 0.6, rk) * 0.9);`,
+vec2 terrUv = vec2(${warpGLSL("vGround.x", WARP.x)}, ${warpGLSL("vGround.z", WARP.z)});
+vec3 snowAlbedo = texture2D(tAlbedo, terrUv).rgb;
+diffuseColor.rgb *= snowAlbedo;`,
             )
+            // The baked normals are in world space (so the decimated mesh's own facets never show in the light).
+            .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(texture2D(tNormal, terrUv).xyz * 2.0 - 1.0, 0.0)).xyz);")
             .replace(
                 "#include <fog_fragment>",
                 `// igloo's wind: two noises scrolling downwind at slightly different scales and speeds, multiplied, whitening
@@ -339,10 +329,11 @@ float w = texture2D(tWind, vGround.xz * 0.15 - wdir * uWind * 0.15).r;
 w *= texture2D(tWind, vGround.xz * 0.17 + 0.31 - wdir * uWind * 0.19).r;
 float lowGround = 1.0 - clamp((vGround.y - ${FLOOR.toFixed(2)}) * 0.6 + 0.75, 0.0, 1.0);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp((w - 0.12) * 5.0, 0.0, 1.0) * lowGround * 0.4);
-// Sparkle: a few grains in the snow catch the light, each in its own moment, only near enough to be seen as grains.
+// Sparkle: a few grains in the snow (not the rock) catch the light, each in its own moment, only near enough to be
+// seen as grains.
 vec2 grain = floor(vGround.xz * 38.0);
 float glint = step(0.993, cellHash(grain)) * pow(0.5 + 0.5 * sin(uWind * 2.3 + cellHash(grain + 3.1) * 40.0 + vClip.x * 3.0), 6.0);
-gl_FragColor.rgb += glint * 0.55 * (1.0 - smoothstep(4.0, 13.0, vFogDepth)) * smoothstep(0.5, 0.64, sn);
+gl_FragColor.rgb += glint * 0.55 * (1.0 - smoothstep(4.0, 13.0, vFogDepth)) * smoothstep(0.62, 0.78, snowAlbedo.g);
 // The squares just reached light blue-white, each a moment, and settle as the front moves on.
 vec3 blue = vec3(0.55, 0.72, 1.0);
 float fresh = 1.0 - smoothstep(0.0, 2.5 + cellHash(gCell) * 2.0, behind);
@@ -350,15 +341,39 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, blue * 1.35 + 0.15, fresh * 0.75);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround.y));`,
             );
     };
-    bakeGround(height);
-    const land = new THREE.Mesh(geo, mat);
+    mat.customProgramCacheKey = () => "hero-moor";
+    // The map's square, flat, just under the keep's foot.
+    const land = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(new THREE.PlaneGeometry(96, 96).rotateX(-Math.PI / 2).translate(0, FLOOR - 0.08, -22), mat);
     land.userData.wind = wind;
     land.userData.reveal = reveal;
     land.receiveShadow = true;
-    land.position.z = z0;
-    // Rocks, grass and mountains, laid in world space (the land is moved along the path, so they are moved back).
-    const dressing = moorDressing(phone, mats, { wind, reveal, windMap }, height);
-    dressing.position.z = -z0;
-    land.add(dressing);
+
+    // The rocks: dark stone coloured in Blender (snow on the faces turned up, rime where the drift meets them), coming
+    // in square by square with the ground.
+    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    rockMat.onBeforeCompile = (shader) => revealed(shader, shared);
+    rockMat.customProgramCacheKey = () => "hero-rocks";
+    new GLTFLoader().load(
+        phone ? "/hero/terrain-phone.glb" : "/hero/terrain.glb",
+        (gltf) => {
+            const ground = gltf.scene.getObjectByName("terrain") as THREE.Mesh | undefined;
+            const stones = gltf.scene.getObjectByName("rocks") as THREE.Mesh | undefined;
+            if (ground) {
+                land.geometry.dispose();
+                land.geometry = ground.geometry;
+                land.geometry.computeVertexNormals();
+            }
+            if (stones) {
+                stones.geometry.computeVertexNormals();
+                const rocks = new THREE.Mesh(stones.geometry, rockMat);
+                rocks.castShadow = rocks.receiveShadow = true;
+                land.add(rocks);
+            }
+        },
+        undefined,
+        () => {},
+    );
+    // Mountains behind, and the numerals of the opening.
+    land.add(moorDressing(phone, shared));
     return land;
 }

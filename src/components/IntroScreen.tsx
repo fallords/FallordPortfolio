@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { onPortraitProgress } from "@/lib/portraitProgress";
 import { INTRO_FADE_MS, INTRO_MIN_MS } from "@/lib/intro";
 import { SITE_HOST } from "@/lib/site";
+import Veil from "./Veil";
 
 
 /**
@@ -78,13 +79,13 @@ export default function IntroScreen() {
     }, [pathname]);
 
     return (
-        <div className="intro" aria-hidden="true">
-            <p className="intro-name display">Fadhlan Bani</p>
-            <span className="intro-track" style={{ "--p": progress } as React.CSSProperties}>
-                <span className="intro-creep" />
-                <span className="intro-fill" />
-            </span>
-            <p className="intro-host label">{SITE_HOST}</p>
+        <div aria-hidden="true">
+            <Veil className="intro" title="Fadhlan Bani" corner={SITE_HOST} status="Entering the world" mark={`${Math.round(progress * 100)}%`}>
+                <span className="intro-track" style={{ "--p": progress } as React.CSSProperties}>
+                    <span className="intro-creep" />
+                    <span className="intro-fill" />
+                </span>
+            </Veil>
         </div>
     );
 }
