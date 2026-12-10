@@ -2,31 +2,42 @@ import * as THREE from "three";
 import { FLOOR, Mats, hash } from "./kit";
 
 /**
- * Broken rock and mist hanging in the air between the banners and the stone circle. The camera climbs past the
- * banners, crosses high over the gap and comes down onto the circle; without these the void would slide by with
- * nothing in it, and the move would read as a cut. Seen only during that change.
+ * What hangs in the air along a flight between two stations, so the void does not slide by empty and the move reads
+ * as travel, not a cut: broken rock between the banners and the stone circle ("rock"), loose leaves of parchment
+ * between the certificates and the first tome ("page"). With thin mist the camera passes through.
  */
-export function drift(mats: Mats, phone: boolean) {
+export function drift(mats: Mats, phone: boolean, kind: "rock" | "page" = "rock") {
     const group = new THREE.Group();
     group.visible = false;
-
-    // One rugged lump, worn by noise on two scales and flattened a little, so each copy reads as a split-off slab.
-    const geo = new THREE.IcosahedronGeometry(1, phone ? 2 : 3);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
     const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i);
-        const n = Math.sin(v.x * 3.1 + v.y * 1.7) * Math.cos(v.z * 2.6 - v.x) * 0.16 + Math.sin(v.x * 9 + v.z * 7 + v.y * 5) * 0.04;
-        // Stepped a little, as stone breaks along its bedding.
-        const r = 1 + Math.round((n + 0.1) * 7) / 7 - 0.1;
-        v.multiplyScalar(r);
-        v.y *= 0.62;
-        pos.setXYZ(i, v.x, v.y, v.z);
-    }
-    geo.computeVertexNormals();
+    const pages = kind === "page";
 
-    const count = phone ? 14 : 32;
-    const rocks = new THREE.InstancedMesh(geo, mats.dark, count);
+    let geo: THREE.BufferGeometry;
+    if (pages) {
+        // A leaf a little curled along its length, as old paper lies.
+        geo = new THREE.PlaneGeometry(0.42, 0.56, 6, 1);
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) pos.setZ(i, (pos.getX(i) / 0.21) ** 2 * 0.04);
+        geo.computeVertexNormals();
+    } else {
+        // One rugged lump, worn by noise on two scales and flattened a little, so each copy reads as a split-off slab.
+        geo = new THREE.IcosahedronGeometry(1, phone ? 2 : 3);
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i);
+            const n = Math.sin(v.x * 3.1 + v.y * 1.7) * Math.cos(v.z * 2.6 - v.x) * 0.16 + Math.sin(v.x * 9 + v.z * 7 + v.y * 5) * 0.04;
+            // Stepped a little, as stone breaks along its bedding.
+            const r = 1 + Math.round((n + 0.1) * 7) / 7 - 0.1;
+            v.multiplyScalar(r);
+            v.y *= 0.62;
+            pos.setXYZ(i, v.x, v.y, v.z);
+        }
+        geo.computeVertexNormals();
+    }
+
+    const count = pages ? (phone ? 8 : 18) : phone ? 14 : 32;
+    const mat = pages ? new THREE.MeshStandardMaterial({ color: 0xece2c9, roughness: 0.85, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 0.3 }) : mats.dark;
+    const rocks = new THREE.InstancedMesh(geo, mat, count);
     rocks.castShadow = true;
     rocks.receiveShadow = true;
     rocks.frustumCulled = false;
@@ -50,21 +61,22 @@ export function drift(mats: Mats, phone: boolean) {
     const sc = new THREE.Vector3();
 
     /**
-     * Strew the rock along the way from `a` (the banners) to `b` (the circle), and push any piece off the camera's
+     * Strew the pieces along the way from station `a` to station `b`, and push any of them off the camera's
      * own line (`path`, points along it) so the camera never flies through one.
      */
     const place = (a: THREE.Vector3, b: THREE.Vector3, path: THREE.Vector3[]) => {
         for (let i = 0; i < count; i++) {
-            const t = 0.08 + (i / (count - 1)) * 0.84;
-            // The camera's line rises to about ten above the floor midway; the rock hangs below it and off to the sides.
+            // Leaves keep to the middle of the way, so neither station's own view is crowded with them.
+            const t = pages ? 0.2 + (i / (count - 1)) * 0.6 : 0.08 + (i / (count - 1)) * 0.84;
+            // Off to both sides of the way and below its top, then pushed clear of the camera's line itself.
             const side = (i % 2 ? 1 : -1) * (2.6 + hash(i, 1) * 4.5);
             home[i]!.set(
                 a.x + (b.x - a.x) * t + side,
                 a.y + FLOOR + 2 + Math.sin(Math.PI * t) * 5 - hash(i, 2) * 4,
                 a.z + (b.z - a.z) * t + (hash(i, 3) - 0.5) * 6,
             );
-            size[i] = 0.25 + hash(i, 4) ** 2 * (i % 5 ? 0.6 : 1.4);
-            const clear = 2.2 + size[i]! * 1.6;
+            size[i] = pages ? 0.7 + hash(i, 4) * 0.5 : 0.25 + hash(i, 4) ** 2 * (i % 5 ? 0.6 : 1.4);
+            const clear = pages ? 3 : 2.2 + size[i]! * 1.6;
             for (const q of path) {
                 v.subVectors(home[i]!, q);
                 const d = v.length();
@@ -81,11 +93,14 @@ export function drift(mats: Mats, phone: boolean) {
     const tick = (time: number) => {
         for (let i = 0; i < count; i++) {
             const h = home[i]!;
-            p.set(h.x, h.y + Math.sin(time * 0.4 + i) * 0.18, h.z);
-            e.set(hash(i, 5) * 6 + time * 0.05 * (hash(i, 6) - 0.5), hash(i, 7) * 6 + time * 0.08 * (hash(i, 8) - 0.5), hash(i, 9) * 6);
+            // Leaves sway and drift down a little and back, turning slowly over; rock only bobs and turns.
+            const k = pages ? 4 : 1;
+            p.set(h.x + (pages ? Math.sin(time * 0.3 + i * 1.7) * 0.3 : 0), h.y + Math.sin(time * 0.4 + i) * 0.18 * (pages ? 2 : 1), h.z);
+            e.set(hash(i, 5) * 6 + time * 0.05 * k * (hash(i, 6) - 0.5), hash(i, 7) * 6 + time * 0.08 * k * (hash(i, 8) - 0.5), hash(i, 9) * 6 + (pages ? Math.sin(time * 0.5 + i) * 0.4 : 0));
             q.setFromEuler(e);
             const s = size[i]!;
-            sc.set(s * (0.8 + hash(i, 10) * 0.5), s, s * (0.8 + hash(i, 11) * 0.5));
+            if (pages) sc.setScalar(s);
+            else sc.set(s * (0.8 + hash(i, 10) * 0.5), s, s * (0.8 + hash(i, 11) * 0.5));
             rocks.setMatrixAt(i, m.compose(p, q, sc));
         }
         rocks.instanceMatrix.needsUpdate = true;

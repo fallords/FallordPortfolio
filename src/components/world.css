@@ -66,7 +66,10 @@ html[data-stage] .w-block {
 /* Hidden from the moment the page's script runs (the boot script's data-js), so nothing shows before the stage is set; shown again if the world cannot be drawn (data-flat). */
 html[data-js]:not([data-flat]) .w-text {
   visibility: hidden;
-  transition: visibility 0s linear 600ms;
+  /* The opacity fades both ways, so words hidden for a flight (data-flight) come back softly, not in one frame. */
+  transition:
+    opacity 300ms ease,
+    visibility 0s linear 600ms;
 }
 
 html[data-js]:not([data-flat]) [data-active] .w-text {

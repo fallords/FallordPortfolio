@@ -286,11 +286,20 @@ export default function World() {
             banks.push({ s: b, v: 0.15 + hash(i, 7) * 0.25, x0 });
         }
 
-        // From the banners to the stone circle the camera flies one path over the gap instead of cutting (see flyOver);
-        // broken rock and mist hang along it so the move is felt.
-        const glideK = blocks.findIndex((b, i) => b.dataset.world === "banners" && blocks[i + 1]?.dataset.world === "runes");
-        const way = drift(mats, phone);
-        scene.add(way.group);
+        // From the banners on to the first tome the camera flies, one curve from each station to the next, instead of
+        // cutting (see flyOver): from the banners over the gap to the stone circle through broken rock, and from the
+        // archive on to the writing and from one paper to the next through loose leaves of parchment, so each move is
+        // felt as travel.
+        type Glide = { k: number; way: ReturnType<typeof drift>; placed: boolean; banners: boolean };
+        const glides: Glide[] = [];
+        blocks.forEach((b, i) => {
+            const pair = `${b.dataset.world}>${blocks[i + 1]?.dataset.world}`;
+            if (pair !== "banners>runes" && pair !== "seals>tome" && pair !== "tome>tome") return;
+            const way = drift(mats, phone, pair === "banners>runes" ? "rock" : "page");
+            scene.add(way.group);
+            glides.push({ k: i, way, placed: false, banners: pair === "banners>runes" });
+        });
+        const glideOf = (k: number) => glides.find((g) => g.k === k);
 
         // Snow falling, sparse and slow.
         const count = phone ? 500 : 3500;
@@ -332,11 +341,14 @@ export default function World() {
                     stations[from]!.group.visible = !which;
                     stations[next]!.group.visible = !!which;
                     // Cutting to the banners, the circle and the rock beyond them are already there in the new view.
-                    if (next === glideK) {
-                        stations[glideK + 1]!.group.visible = !!which;
-                        way.group.visible = !!which;
+                    const coming = glideOf(next);
+                    if (coming) {
+                        stations[next + 1]!.group.visible = !!which;
+                        coming.way.group.visible = !!which;
                     }
-                    if (from === glideK + 1) way.group.visible = !which;
+                    // And cutting on from the end of a flight, what hung along it stays in the old view only.
+                    const gone = glideOf(from - 1);
+                    if (gone) gone.way.group.visible = !which;
                 }
                 if (sunFor >= 0) sunAt(from, next, sunFor);
                 else sunAt(which ? next : from);
@@ -361,6 +373,26 @@ export default function World() {
             out[3]!.set((a.x + b.x) / 2 + 2, a.y + FLOOR + 8.5, (a.z + b.z) / 2 + 1);
             out[4]!.set(b.x + 4, b.y + FLOOR + 7.5, b.z + 3.5);
         };
+        /**
+         * Every other flight, from one station's camera (out[0]) to the next one's (out[5]), into out[1..4]: a crane move,
+         * set out in fixed shares of the way. It draws back and rises, bowing a little to the outer side, crosses at
+         * its highest a little past the middle, and comes down onto the next station's own view.
+         */
+        const CRANE = [
+            [0.16, 1.6, 0.5, 1.8],
+            [0.4, 3.6, 0.9, 3.4],
+            [0.66, 3.4, 0.7, 2.8],
+            [0.87, 1.4, 0.25, 1.1],
+        ] as const;
+        const arcWay = (out: THREE.Vector3[]) => {
+            const side = Math.sign(out[5]!.x - out[0]!.x) || 1;
+            CRANE.forEach(([t, up, bow, back], n) => {
+                out[n + 1]!.lerpVectors(out[0]!, out[5]!, t);
+                out[n + 1]!.x -= side * bow;
+                out[n + 1]!.y += up;
+                out[n + 1]!.z += back;
+            });
+        };
         const measure = () => {
             w = window.innerWidth;
             h = window.innerHeight;
@@ -384,13 +416,8 @@ export default function World() {
                 st.group.position.set(st.x, st.k ? VOID + (wide ? 0 : 1.1) : 0, -st.k * GAP);
                 st.home.copy(st.group.position);
             });
-            if (glideK >= 0) {
-                const a = stations[glideK]!.group.position;
-                const b = stations[glideK + 1]!.group.position;
-                const pts = [a.clone(), ...Array.from({ length: 4 }, () => new THREE.Vector3()), b.clone()];
-                overWay(a, b, pts);
-                way.place(a, b, new THREE.CatmullRomCurve3(pts.slice(1, 5)).getSpacedPoints(40));
-            }
+            // What hangs along each flight is strewn again, from the cameras' new places, the next time it shows.
+            glides.forEach((g) => (g.placed = false));
         };
         measure();
         window.addEventListener("resize", measure);
@@ -415,7 +442,7 @@ export default function World() {
             // Arrived at the end, the reader does not slide straight on round to the keep.
             if (at - k < CHOREO - 0.02) return k === N - 1 && blocks[k]?.dataset.world === "motes" ? 0.35 : 1;
             if (blocks[N - 1]?.dataset.world === "motes" && k === N - 2) return 0.035;
-            if (k === glideK) return 0.18;
+            if (glideOf(k)) return 0.18;
             return blocks[k]?.dataset.world === "relic" && blocks[k + 1]?.dataset.world === "relic" ? 0.25 : 0.32;
         };
         let target = 0;
@@ -484,7 +511,7 @@ export default function World() {
         const lookAt = new THREE.Vector3();
         // The camera's way into the end (see flyPortal): seven points, set each frame, joined by one smooth curve.
         const flight = new THREE.CatmullRomCurve3(Array.from({ length: 7 }, () => new THREE.Vector3()), false, "centripetal");
-        // The camera's way from the banners over to the stone circle (see flyOver): five points, set each frame.
+        // The camera's way on a flight from one station to the next (see flyOver): six points, set each frame.
         const overGap = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
         // And where the eyes go meanwhile, on a curve of its own, so the view turns as smoothly as the camera moves.
         const gaze = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
@@ -492,6 +519,10 @@ export default function World() {
         // The flight's camera as last drawn: each frame it eases toward where the curve says, so steps of the wheel
         // never jolt it. Unset (null) when not flying over.
         let glide: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
+        // Stands in at a station's view to find where a flight starts and ends, without moving the real cameras.
+        const scout = new THREE.PerspectiveCamera();
+        const startP = new THREE.Vector3();
+        const startQ = new THREE.Quaternion();
         let rollStep = -1; // how far the projects have rolled from one to the next, -1 when they are not rolling
         let px = 0;
         let py = 0;
@@ -715,8 +746,8 @@ export default function World() {
                 const k0 = Math.floor(target + 1e-6);
                 const u = target - k0;
                 // Not inside the portal: there the reader goes on or back only by scrolling.
-                // Nor in the flight over to the stone circle: stopped there, the camera stays where it is.
-                if (u > CHOREO + 1e-4 && pace() >= 0.1 && ((k0 % N) + N) % N !== glideK) {
+                // Nor in a flight from one station to the next: stopped there, the camera stays where it is.
+                if (u > CHOREO + 1e-4 && pace() >= 0.1 && !glideOf(((k0 % N) + N) % N)) {
                     // Past a third of the change the way the reader was going, it carries on; short of that, it goes back.
                     const into = (u - CHOREO) / (1 - CHOREO);
                     const goal = (lastDir > 0 ? into > 0.33 : into > 0.67) ? k0 + 1 : k0 + CHOREO;
@@ -796,6 +827,9 @@ export default function World() {
                     pose(camera, N - 2, 0, sNow);
                 } else {
                     pose(camera, N - 2, 0, 1);
+                    // Where the station's own view left the camera: the flight starts from exactly there (below).
+                    startP.copy(camera.position);
+                    startQ.copy(camera.quaternion);
                     const k = flight.points;
                     k[0]!.copy(camera.position);
                     p0.set(0, 0, -8).applyQuaternion(camera.quaternion).add(camera.position);
@@ -833,17 +867,25 @@ export default function World() {
                     camera.up.set(0, 1 - down, -down).normalize();
                     camera.lookAt(lookAt);
                     camera.up.set(0, 1, 0);
+                    // The station's view carries the scroll's lean and its own tilt, which the flight does not: over the
+                    // first part of the way the camera eases out of that view, so it never jumps as the flight begins.
+                    const lead = ease(clamp01(u / 0.12));
+                    if (lead < 1) {
+                        camera.position.lerpVectors(startP, camera.position, lead);
+                        camera.quaternion.slerpQuaternions(startQ, camera.quaternion, lead);
+                    }
                     camera.updateMatrixWorld();
                 }
                 // The floor and the motes come up as the camera turns to look down on them through the gates.
                 return u <= 0 ? 0 : clamp01((u - 0.06) / 0.12);
             };
             /**
-             * From the banners to the stone circle, one camera on one curve instead of the cut: up and round past the
-             * banners' crown, high over the gap through the mist and the hanging rock, then banking down onto the circle
-             * from above and settling into its own view. `u` 0..1 along it.
+             * From one station to the next, one camera on one curve instead of the cut, `u` 0..1 along it. From the
+             * banners: up and round past the banners' crown, high over the gap through the hanging rock, then banking
+             * down onto the circle. Every other flight: the crane move of arcWay, the eyes handing over steadily from
+             * the piece left behind to the next one. Either way it settles into the next station's own view.
              */
-            const flyOver = (u: number, sNow: number) => {
+            const flyOver = (u: number, sNow: number, gl: Glide) => {
                 const a = stations[from]!.group.position;
                 const b = stations[next]!.group.position;
                 pose(camB, next, 0);
@@ -852,19 +894,29 @@ export default function World() {
                 ahead.set(0, 0, -8).applyQuaternion(camB.quaternion).add(camB.position);
                 const g = overGap.points;
                 g[0]!.copy(camera.position);
-                overWay(a, b, g);
                 g[5]!.copy(camB.position);
-                henge.set(b.x, b.y + FLOOR, b.z);
-                // The eyes hold on the column while the camera goes round it, so it turns against the mist behind;
-                // then they hand over across the gap to the circle and settle into its own view. Always on something
-                // five or more away, so the view never whips.
                 const l = gaze.points;
                 l[0]!.copy(p0);
-                l[1]!.set(a.x, a.y + FLOOR + 2.2, a.z);
-                l[2]!.set(a.x, a.y + FLOOR + 3.4, a.z);
-                l[3]!.copy(a).lerp(b, 0.7).setY(b.y + FLOOR + 0.5);
-                l[4]!.copy(henge);
                 l[5]!.copy(ahead);
+                if (gl.banners) {
+                    overWay(a, b, g);
+                    henge.set(b.x, b.y + FLOOR, b.z);
+                    // The eyes hold on the column while the camera goes round it, so it turns against the mist behind;
+                    // then they hand over across the gap to the circle and settle into its own view. Always on something
+                    // five or more away, so the view never whips.
+                    l[1]!.set(a.x, a.y + FLOOR + 2.2, a.z);
+                    l[2]!.set(a.x, a.y + FLOOR + 3.4, a.z);
+                    l[3]!.copy(a).lerp(b, 0.7).setY(b.y + FLOOR + 0.5);
+                    l[4]!.copy(henge);
+                } else {
+                    arcWay(g);
+                    // The eyes go from the piece left behind to the next at an even pace, dipping a little at the top
+                    // of the arc so the camera looks down across the gap rather than over it.
+                    [0.1, 0.4, 0.74, 0.93].forEach((t, n) => {
+                        l[n + 1]!.lerpVectors(p0, ahead, t);
+                        l[n + 1]!.y -= Math.sin(Math.PI * t) * 1.2;
+                    });
+                }
                 overGap.getPointAt(u, camPos);
                 gaze.getPointAt(u, lookAt);
                 camera.position.copy(camPos);
@@ -900,13 +952,31 @@ export default function World() {
             const atEnd = lastIsMotes && from === N - 1;
             const flying = lastIsMotes && from === N - 2;
             // No words while the camera flies through the portal: only the rings, as igloo's.
-            const gliding = from === glideK && next === glideK + 1;
+            const flightOn = glideOf(from);
+            const gliding = !!flightOn && next === from + 1;
             root.toggleAttribute("data-flight", (flying || gliding) && tp > 0.06 && tp < 0.93);
             sunFor = -1;
             // The rock hangs in view the whole time at the banners and at the circle, so it neither pops in when the flight
             // starts nor vanishes once there; it leaves only with the circle's own view, in the cut to the next station.
-            way.group.visible = glideK >= 0 && (from === glideK || from === glideK + 1);
-            if (way.group.visible) way.tick(time);
+            // Leaves along a flight that starts from the end of another one are there from that first flight on.
+            for (const gl of glides) {
+                const on = from === gl.k || from === gl.k + 1 || (from === gl.k - 1 && !!glideOf(from));
+                gl.way.group.visible = on;
+                if (!on) continue;
+                if (!gl.placed) {
+                    // Strewn along the flight's own curve, from where the two stations' cameras stand.
+                    const pts = overGap.points.map((v) => v.clone());
+                    pose(scout, gl.k, 0);
+                    pts[0]!.copy(scout.position);
+                    pose(scout, gl.k + 1, 0);
+                    pts[5]!.copy(scout.position);
+                    if (gl.banners) overWay(stations[gl.k]!.group.position, stations[gl.k + 1]!.group.position, pts);
+                    else arcWay(pts);
+                    gl.way.place(stations[gl.k]!.group.position, stations[gl.k + 1]!.group.position, new THREE.CatmullRomCurve3(pts).getSpacedPoints(40));
+                    gl.placed = true;
+                }
+                gl.way.tick(time);
+            }
             if (!gliding && glide) {
                 glide = null;
                 camera.fov = 40;
@@ -914,7 +984,7 @@ export default function World() {
             }
             if (gliding) {
                 if (cut) cut.progress = 0;
-                flyOver(tp, s);
+                flyOver(tp, s, flightOn!);
                 now0 = tp >= 0.5 ? next : from;
                 // The light goes over with the camera, not all at once.
                 sunFor = tp;
@@ -1004,7 +1074,7 @@ export default function World() {
                 // Only the station in view is drawn, and the next one while the change to it runs.
                 // The end's gates hang in the mist already from the last writing station on, and the stone circle from the
                 // banners on, so nothing pops in.
-                const early = (st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes") || (st.k === glideK + 1 && from === glideK);
+                const early = (st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes") || (st.k === from + 1 && !!glideOf(from));
                 st.group.visible = st.k === from || (st.k === next && (changing > 0.001 || early));
                 if (!st.group.visible) return;
                 if (st.since < 0) st.since = time;

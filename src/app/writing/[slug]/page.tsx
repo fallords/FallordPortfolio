@@ -3,9 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { essaysByYear, type Essay } from "@/content/writing";
 import ReadingProgress from "@/components/ReadingProgress";
-import Footer from "@/components/Footer";
-import { Cover } from "@/components/Writing";
-import { LoraFigure } from "@/components/figures/lora/figure";
 
 /**
  * What the page shows of a piece: the paragraphs under its "## Abstract", or
@@ -86,19 +83,14 @@ export default async function EssayPage({
             <span className="veil-mist" aria-hidden="true" />
             <span className="veil-frame" aria-hidden="true" />
             <ReadingProgress />
+            <Link href="/#writing" className="veil-corner veil-back label">
+                ← All writing
+            </Link>
 
             {/* One column at the body's measure, so the whole piece reads top to bottom; only a figure is let out wider. */}
-            <article className="shell pt-12 pb-24 md:pt-20 md:pb-32">
+            <article className="shell pt-24 pb-24 md:pt-28 md:pb-32">
                 <div className="mx-auto max-w-[68ch]">
-                    <Link href="/#writing" className="link text-sm text-[var(--fg-muted)]">
-                        ← All writing
-                    </Link>
-
-                    {/* The piece's own cover beside its title, as on the shelf. Under sm the title takes the width. */}
-                    <header className="mt-8 sm:grid sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:items-start sm:gap-8 md:mt-10">
-                        <div className="hidden sm:block">
-                            <Cover essay={essay} />
-                        </div>
+                    <header>
                         <div className="min-w-0">
                             <p className="font-mono text-xs text-[var(--fg-dim)] md:text-sm">
                                 {essay.field} · {essay.year} · {essay.readingTime} read
@@ -114,7 +106,7 @@ export default async function EssayPage({
                                     href={essay.pdfUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="mt-6 inline-flex h-11 items-center bg-[var(--fg)] px-4 text-sm font-medium text-[var(--surface)] transition-colors hover:bg-[var(--gold)] md:h-10"
+                                    className="veil-btn label mt-6"
                                 >
                                     Download the PDF ↗
                                 </a>
@@ -155,13 +147,6 @@ export default async function EssayPage({
                     </section>
                 </div>
 
-                {/* The thesis project gets its system as a bench you can work: drop the wearable, press its button. Wider than the text, so the small parts read. */}
-                {essay.slug === "lora-emergency-alert-system" && (
-                    <section className="mx-auto mb-12 max-w-[56rem]" aria-label="How the system works, as an interactive figure">
-                        <LoraFigure />
-                    </section>
-                )}
-
                 <div className="mx-auto max-w-[68ch]">
                     {/* Keywords as one line of words, not a cloud of chips. */}
                     {essay.keywords && essay.keywords.length > 0 && (
@@ -199,8 +184,6 @@ export default async function EssayPage({
                     )}
                 </div>
             </article>
-
-            <Footer />
         </main>
     );
 }

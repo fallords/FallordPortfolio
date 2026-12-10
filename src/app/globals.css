@@ -747,8 +747,23 @@ html[data-intro="leaving"] .veil.intro {
   z-index: -1;
 }
 
-.veil-page > .veil-frame {
-  top: calc(var(--bar-h) + 1rem);
+/* On a reading page the corner is the way back, held in place while the text scrolls. */
+.veil-page > .veil-back {
+  position: fixed;
+  z-index: 10;
+  color: var(--fg);
+  transition: color 200ms ease;
+}
+
+.veil-page > .veil-back:hover,
+.veil-page > .veil-back:focus-visible {
+  color: var(--gold);
+}
+
+/* The veil's buttons on the pale reading page: dark ink instead of white. */
+.veil-page .veil-btn {
+  border-color: var(--rule-strong);
+  color: var(--fg);
 }
 
 @media (max-width: 640px) {

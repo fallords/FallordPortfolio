@@ -71,6 +71,8 @@ export default function Header() {
 
     // On the home page the frame round the stage carries the name and the links (Hero.tsx).
     if (pathname === "/") return null;
+    // A piece of writing is read in the veil's mist, with its own way back in its corner: no bar over it.
+    if (pathname.startsWith("/writing/")) return null;
     const prefetch = undefined;
 
     return (
