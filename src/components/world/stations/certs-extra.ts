@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { hash, noise2, noiseTexture, clamp01 } from "../kit";
+import { hash, noiseTexture } from "../kit";
 
 /*
  * The pieces of the gallery of certificates (certs.ts) that are shapes, shaders and canvases rather than
- * choreography: the carved oak frame with its gilt fillet, the wax seal and ribbons, the cold edge glow, the
- * parchment card for a certificate without a picture, the smoke ribbons, the lit-sphere motes and the hover's "+"
+ * choreography (the frame, chains and seal themselves are modelled in Blender, public/certs/frame.glb): the cold edge
+ * glow, the parchment card for a certificate without a picture, the smoke ribbons, the lit-sphere motes and the hover's "+"
  * markers and numerals. The techniques follow igloo.inc's (lit-sphere points, three-octave scrolling smoke, rotating
  * "+" markers, blue-white emission on lifted pieces), re-made here.
  */
@@ -13,7 +13,6 @@ import { hash, noise2, noiseTexture, clamp01 } from "../kit";
 export const OPEN_W = 1.4; // the frame's opening, landscape, as most certificates are
 export const OPEN_H = 1.0;
 export const BORDER = 0.13;
-export const SEAL = 0.075; // a seal's radius
 
 /** A JSON array from a data attribute, or [] when it is missing or not an array of strings. */
 export function parseList(raw: string | undefined): string[] {
@@ -25,89 +24,17 @@ export function parseList(raw: string | undefined): string[] {
     }
 }
 
-const rect = (w: number, h: number, path: THREE.Path | THREE.Shape) => {
-    path.moveTo(-w / 2, -h / 2);
-    path.lineTo(w / 2, -h / 2);
-    path.lineTo(w / 2, h / 2);
-    path.lineTo(-w / 2, h / 2);
-    path.lineTo(-w / 2, -h / 2);
-    return path;
-};
-
-/** A ring of width b round a w x h opening, extruded d deep and centred on z = 0, its edges bevelled. */
-function ring(w: number, h: number, b: number, d: number, bevel: number) {
-    const s = rect(w + 2 * b, h + 2 * b, new THREE.Shape()) as THREE.Shape;
-    s.holes.push(rect(w, h, new THREE.Path()));
-    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 1 });
-    return g.translate(0, 0, -d / 2);
-}
-
-/** The carved frame: a thick bevelled moulding with a square boss at each corner, as on old oak panelling. */
-export function frameGeometry() {
-    const parts: THREE.BufferGeometry[] = [ring(OPEN_W, OPEN_H, BORDER, 0.05, 0.022)];
-    for (const sx of [-1, 1])
-        for (const sy of [-1, 1])
-            parts.push(
-                new THREE.BoxGeometry(BORDER * 1.5, BORDER * 1.5, 0.1)
-                    .rotateZ(Math.PI / 4)
-                    .translate(sx * (OPEN_W / 2 + BORDER / 2), sy * (OPEN_H / 2 + BORDER / 2), 0.02)
-                    .toNonIndexed(),
-            );
-    return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
-}
-
-/** The thin gilt fillet just inside the moulding. `aRim` is 1 all over, so the whole fillet takes the edge glow. */
-export function giltGeometry() {
-    const g = ring(OPEN_W - 0.02, OPEN_H - 0.02, 0.035, 0.012, 0).translate(0, 0, 0.05);
-    g.setAttribute("aRim", new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count).fill(1), 1));
-    return g;
-}
-
-/** A wax seal facing +z: a thick disc with a poured, uneven rim, a raised ring and a boss. `aRim` marks the rim. */
-export function sealGeometry() {
-    const H = 0.032;
-    const E = 0.007 / H;
-    const prof = [
-        [0, 0], [1.02, 0], [1.05, 0.35], [0.98, 0.8], [0.86, 1], [0.72, 1], [0.69, 1 + E], [0.56, 1 + E],
-        [0.53, 1], [0.26, 1], [0.22, 1 + E * 1.3], [0, 1 + E * 1.3],
-    ].map(([r, y]) => new THREE.Vector2(r! * SEAL, y! * H));
-    const g = new THREE.LatheGeometry(prof, 40);
-    const p = g.attributes.position as THREE.BufferAttribute;
-    const rim = new Float32Array(p.count);
-    for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        const z = p.getZ(i);
-        const r = Math.hypot(x, z);
-        rim[i] = clamp01((r / SEAL - 0.75) / 0.3);
-        if (r < SEAL * 0.8) continue;
-        // Poured wax never sets round: the rim swells and dips with noise read round the circle, so the seam matches.
-        const a = Math.atan2(z, x);
-        const k = 1 + (noise2(Math.cos(a) * 2.2 + 3, Math.sin(a) * 2.2 + 3, 9) - 0.5) * 0.4 * ((r - SEAL * 0.8) / (SEAL * 0.25));
-        p.setX(i, x * k);
-        p.setZ(i, z * k);
-    }
-    g.setAttribute("aRim", new THREE.BufferAttribute(rim, 1));
-    g.computeVertexNormals();
-    return g.rotateX(Math.PI / 2);
-}
-
-/** Two ribbon tails hanging from under a seal, splayed a little. */
-export function ribbonGeometry() {
-    const tail = (side: number) => new THREE.BoxGeometry(0.028, 0.2, 0.004).translate(0, -0.1, 0).rotateZ(side * 0.22).translate(side * 0.012, 0, 0);
-    return mergeGeometries([tail(-1), tail(1)])!;
-}
-
 /**
- * A material that glows blue-white where the geometry's `aRim` says, by how much each instance is lit: the
- * per-instance `aGlow` the station writes every frame (igloo's cold emission on lifted pieces).
+ * A material that glows blue-white all over by how much each instance is lit: the per-instance `aGlow` the station
+ * writes every frame (igloo's cold emission on lifted pieces).
  */
 export function withGlow(mat: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, count: number) {
     const glow = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
     geo.setAttribute("aGlow", glow);
     mat.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nattribute float aRim;\nattribute float aGlow;\nvarying float vGlow;")
-            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = aRim * aRim * aGlow;");
+            .replace("#include <common>", "#include <common>\nattribute float aGlow;\nvarying float vGlow;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = aGlow;");
         sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nvarying float vGlow;")
             .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.5, 0.7, 1.0) * vGlow;");

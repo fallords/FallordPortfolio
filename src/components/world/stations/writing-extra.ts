@@ -223,48 +223,6 @@ export function revealPaper(map: THREE.Texture, bump: THREE.Texture) {
 }
 
 /**
- * Hewn stone whose seams glow blue-white, as igloo's blocks do: light gathers where two faces of a block meet, runs
- * slowly across the lectern, and flares on the blocks the pointer lifts (the kit brightens a lifted block's instance
- * colour, which the shader reads back as how far it is lifted).
- */
-export function seamStone(base: THREE.MeshStandardMaterial) {
-    const mat = base.clone();
-    const time = { value: 0 };
-    mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uTime = time;
-        sh.vertexShader =
-            "varying vec3 vBox;\nvarying float vRun;\n" +
-            sh.vertexShader.replace(
-                "#include <begin_vertex>",
-                `#include <begin_vertex>
-                vBox = position;
-                #ifdef USE_INSTANCING
-                    vRun = (instanceMatrix * vec4(position, 1.0)).x;
-                #else
-                    vRun = position.x;
-                #endif`,
-            );
-        sh.fragmentShader =
-            "uniform float uTime;\nvarying vec3 vBox;\nvarying float vRun;\n" +
-            sh.fragmentShader.replace(
-                "#include <emissivemap_fragment>",
-                `#include <emissivemap_fragment>
-                vec3 near = smoothstep(0.8, 0.98, abs(vBox) * 2.0);
-                float seam = max(max(near.x * near.y, near.y * near.z), near.x * near.z);
-                float run = pow(sin(vRun * 1.6 - uTime * 1.1) * 0.5 + 0.5, 6.0) * 0.5;
-                #ifdef USE_COLOR
-                    float lifted = smoothstep(1.2, 2.3, vColor.r);
-                #else
-                    float lifted = 0.0;
-                #endif
-                totalEmissiveRadiance += vec3(0.55, 0.72, 1.0) * (seam * (0.1 + run + lifted * 2.4) + lifted * 0.12);`,
-            );
-    };
-    mat.customProgramCacheKey = () => "tome-seam-stone";
-    return { mat, time };
-}
-
-/**
  * Points drawn as little lit spheres (igloo's particle clouds): a normal from the point's own square, a light ramp from
  * dark to light, and the fast ones flashing toward a bright tint. Attributes: aSize (world diameter, 0 hides it) and
  * aSpeed (metres a second).

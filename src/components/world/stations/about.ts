@@ -1,17 +1,19 @@
 import * as THREE from "three";
-import { FLOOR, EMBER, hash, smooth, clamp01, noise2, noiseTexture, Mats, Built, Piece, Assembly, assemble, glowSprite, rubbleRing } from "../kit";
-import { engravedDisc, smokeRing, litPoints, seamMaterial, Uniform } from "./about-extra";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { FLOOR, EMBER, hash, smooth, clamp01, noise2, noiseTexture, Mats, Built, glowSprite } from "../kit";
+import { engravedDisc, smokeRing, litPoints, Uniform } from "./about-extra";
 
 /*
  * What I do: a henge of five standing stones, one per craft (code, design, systems, AI, hardware), on a floating rock
  * whose top is an engraved disc, round a cold light core. Built after igloo.inc's end scene: the disc's rings of noise
- * travel outward over triangle etching, the stones' seams glow electric blue-white, a ribbon of smoke circles them
- * and the motes are drawn as little lit spheres.
+ * travel outward over triangle etching, each stone's glyph is cut into it and glows electric blue-white from inside
+ * the cut, a ribbon of smoke circles them and the motes are drawn as little lit spheres.
  *
  * Scrolling through the station (scrub) plays it as igloo plays its rings by distance: a stone far from its moment
- * floats high, its blocks parted and turned; as its moment comes it settles and locks, and the ring turns to bring it
- * to the front, its seams and glyph flaring. A hairline ring of light follows the turning and closes at the end. It is
- * all a pure function of s, so it runs backwards too. The clock (tick) only adds what lives on its own.
+ * floats high and turned; as its moment comes it settles, and the ring turns to bring it to the front, its glyph
+ * flaring. A hairline ring of light follows the turning and closes at the end. It is all a pure function of s, so it
+ * runs backwards too. The clock (tick) only adds what lives on its own, and the pointer: a stone under it rises a
+ * little and its glyph burns full.
  */
 
 const STONES = 5;
@@ -21,125 +23,20 @@ const R = 1.9; // radius of the ring of stones
 const RING = 1.46; // radius of the ring of light, just inside the stones
 const CZ = -0.4; // the henge's centre, a little back, where the camera looks
 const DISC = 2.6; // radius of the rock's top, the engraved disc
-const STONE_D = 0.42;
+const STONE_D = 0.38;
+/** Each stone's height in the model; its glyph is cut at a little under half of it. */
+const HEIGHTS = [2.05, 1.92, 2.2, 1.98, 2.1];
+const GLOW = new THREE.Color(0.7, 0.8, 1.0);
 
-/* ------------------------------------------------------------------ the glyphs, as hairline segments in a ±0.3 square */
-
-/** Segments of an arc round (cx, cy), pushed as x1, y1, x2, y2 pairs. */
-function arc(out: number[], cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, n: number) {
-    for (let i = 0; i < n; i++) {
-        const u = a0 + ((a1 - a0) * i) / n;
-        const v = a0 + ((a1 - a0) * (i + 1)) / n;
-        out.push(cx + Math.cos(u) * rx, cy + Math.sin(u) * ry, cx + Math.cos(v) * rx, cy + Math.sin(v) * ry);
-    }
-}
-
-const GLYPHS: (() => number[])[] = [
-    // Code: angle brackets and a slash.
-    () => [-0.1, 0.18, -0.28, 0, -0.28, 0, -0.1, -0.18, 0.1, 0.18, 0.28, 0, 0.28, 0, 0.1, -0.18, 0.06, 0.24, -0.06, -0.24],
-    // Design: a pair of compasses drawing an arc.
-    () => {
-        const g = [0, 0.26, -0.18, -0.26, 0, 0.26, 0.18, -0.26, -0.1, -0.03, 0.1, -0.03];
-        arc(g, 0, 0.29, 0.035, 0.035, 0, Math.PI * 2, 8);
-        arc(g, 0, 0.26, 0.6, 0.6, -Math.PI * 0.62, -Math.PI * 0.38, 8);
-        return g;
-    },
-    // Systems: a stack of discs, as a database is drawn.
-    () => {
-        const g = [-0.22, 0.18, -0.22, -0.18, 0.22, 0.18, 0.22, -0.18];
-        arc(g, 0, 0.18, 0.22, 0.07, 0, Math.PI * 2, 16);
-        arc(g, 0, 0, 0.22, 0.07, Math.PI, Math.PI * 2, 8);
-        arc(g, 0, -0.18, 0.22, 0.07, Math.PI, Math.PI * 2, 8);
-        return g;
-    },
-    // AI: an eye with a spark for its pupil.
-    () => {
-        const g = [0, 0.05, 0, -0.05, -0.05, 0, 0.05, 0];
-        arc(g, 0, -0.14, 0.32, 0.3, Math.PI * 0.2, Math.PI * 0.8, 10);
-        arc(g, 0, 0.14, 0.32, 0.3, -Math.PI * 0.8, -Math.PI * 0.2, 10);
-        arc(g, 0, 0, 0.1, 0.1, 0, Math.PI * 2, 12);
-        return g;
-    },
-    // Hardware: a chip with its pins.
-    () => {
-        const g: number[] = [];
-        const sq = (s: number) => g.push(-s, -s, s, -s, s, -s, s, s, s, s, -s, s, -s, s, -s, -s);
-        sq(0.16);
-        sq(0.06);
-        for (const p of [-0.09, 0, 0.09]) g.push(p, 0.16, p, 0.25, p, -0.16, p, -0.25, 0.16, p, 0.25, p, -0.16, p, -0.25, p);
-        return g;
-    },
-];
-
-/** A glyph cut into both broad faces of a stone: z out on the outer face, and mirrored on the inner one. */
-function glyphLines(segs: number[], y: number, z: number, scale: number) {
-    const outer: number[] = [];
-    const inner: number[] = [];
-    // Drawn three times a hair apart, so the cut reads thicker than one pixel.
-    for (const [dx, dy] of [[0, 0], [0.006, 0], [0, 0.006]] as const)
-        for (let i = 0; i < segs.length; i += 2) {
-            const x = segs[i]! * scale + dx;
-            const v = y + segs[i + 1]! * scale + dy;
-            outer.push(x, v, z);
-            inner.push(-x, v, -z); // seen from inside the ring, so mirrored to read the same way round
-        }
-    const out = new Float32Array([...outer, ...inner]);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(out, 3));
-    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.7, 0.8, 1.0).multiplyScalar(2.2), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-    return new THREE.LineSegments(g, mat);
-}
-
-/* ------------------------------------------------------------------ the stones and the rock they stand on */
-
-/** One principal stone: four hewn blocks stacked a little off true, and a capstone overhanging them. Returns its top. */
-function stonePieces(seed: number, out: Piece[]) {
-    let y = FLOOR;
-    for (let k = 0; k < 4; k++) {
-        const h = 0.4 + hash(k, seed) * 0.1;
-        out.push({ x: (hash(k, seed, 1) - 0.5) * 0.06, y: y + h / 2, z: 0, w: 0.6 + hash(k, seed, 2) * 0.08 - k * 0.02, h: h * 0.96, d: STONE_D, ry: (hash(k, seed, 3) - 0.5) * 0.08 });
-        y += h;
-    }
-    out.push({ x: 0, y: y + 0.11, z: 0, w: 0.84, h: 0.2, d: 0.52, ry: (hash(9, seed) - 0.5) * 0.12, rz: (hash(9, seed, 1) - 0.5) * 0.06 });
-    return y + 0.21;
-}
-
-/** Lintels that once lay across the stones, fallen outward between them, and smaller stones round the edge. */
-function fallenPieces(): Piece[] {
-    const fallen: Piece[] = [];
-    [0, 2, 3].forEach((k, i) => {
-        const a = A0 + (k + 0.5) * STEP + (hash(i, 50) - 0.5) * 0.2;
-        fallen.push({ x: Math.cos(a) * 2.28, y: FLOOR + 0.12, z: Math.sin(a) * 2.28, w: 0.95, h: 0.22, d: 0.4, ry: -a + Math.PI / 2 + (hash(i, 51) - 0.5) * 0.5, rz: (hash(i, 52) - 0.5) * 0.25 });
-    });
-    for (let i = 0; i < 7; i++) {
-        const a = hash(i, 53) * Math.PI * 2;
-        const r = 2.15 + hash(i, 54) * 0.3;
-        const s = 0.18 + hash(i, 55) * 0.18;
-        fallen.push({ x: Math.cos(a) * r, y: FLOOR + s * 0.4, z: Math.sin(a) * r, w: s * 1.5, h: s, d: s * 1.1, ry: hash(i, 56) * 3, rz: (hash(i, 57) - 0.5) * 0.6 });
-    }
-    return fallen;
-}
-
-/** The underside of the floating rock: a rough cone pointing down into the mist; its flat top carries the disc. */
-function rockUnder(mats: Mats) {
-    const geo = new THREE.ConeGeometry(DISC, 2.2, 12, 4);
-    geo.rotateX(Math.PI);
-    const p = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i);
-        if (y > 1.09) continue; // the flat top stays flat, under the disc
-        const x = p.getX(i);
-        const z = p.getZ(i);
-        // Keyed by place, so the cone's seam (duplicated vertices) moves as one.
-        const k = 1 + (hash(Math.round(x * 50), Math.round(z * 50) + Math.round(y * 50) * 7, 60) - 0.5) * 0.35;
-        p.setXYZ(i, x * k, y, z * k);
-    }
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, mats.dark);
-    mesh.receiveShadow = true;
-    mesh.position.y = FLOOR - 0.04 - 1.1;
-    return mesh;
-}
+/*
+ * The stones and the rock are modelled in Blender (public/about/henge.glb): weathered granite with the glyphs
+ * chiselled in as V-cuts, moss in the hollows and frost on the tops baked to textures; the rock's flagged top with a
+ * kerb held by iron cramps, fallen lintels, rubble and an iron firebowl in a ring of hearth stones. "Base" is in the
+ * pivot's space with its top at the floor; "Stone0".."Stone4" each stand at their own origin, the outer face toward
+ * +z. The cuts' faces carry the material "Rune", so each stone can light its own glyph. Fetched once for the page.
+ */
+let henge: Promise<THREE.Group> | null = null;
+const loadSet = () => (henge ??= new GLTFLoader().loadAsync("/about/henge.glb").then((g) => g.scene));
 
 /* ------------------------------------------------------------------ the station */
 
@@ -155,37 +52,23 @@ export function circle(mats: Mats, _n: number): Built {
     const scroll: Uniform<number> = { value: 0 };
     const noise = noiseTexture(128, 4, 4, 17);
 
-    /* What the scroll sets (scrub) and the clock reads (tick, and each stone's update). */
-    const parted = new Float32Array(STONES); // 1: the stone's blocks floating apart, far from its moment
-    const focus = new Float32Array(STONES); // 1: the stone's moment, at the front
+    /* What the scroll sets (scrub) and the clock reads (tick). */
+    const rise = new Float32Array(STONES); // how high the stone floats, far from its moment
     const lit = new Float32Array(STONES);
+    const hover = new Float32Array(STONES); // eased toward 1 while the pointer is over the stone
+    let hovered = -1;
     let theta = 0;
     let sway = 0;
 
-    const parts: Assembly[] = [];
-    // The world hands hoverAt a point in the station's own space; these pieces live in moving holders, so carry the
-    // point into each mesh's own space first. A stone's own update also parts its blocks by the scroll (assemble's
-    // burst), breathing a little while it is in front, as igloo's lit ring pieces do.
-    const tmp = new THREE.Vector3();
-    const own = (a: Assembly, k = -1): Assembly => ({
-        ...a,
-        update: (t) => a.update(t, k < 0 ? 0 : parted[k]! * 0.4 + focus[k]! * 0.03 * (0.5 + 0.5 * Math.sin(t * 1.4 + k * 2))),
-        hoverAt: (point) => a.hoverAt(point ? a.mesh.worldToLocal(group.localToWorld(tmp.copy(point))) : null),
-    });
-
-    /* The rock, its engraved top, the fallen stones and the hearth. */
+    /* The engraved disc on the rock's top. */
     const disc = engravedDisc(DISC * 0.97, noise, time, scroll);
     disc.position.y = FLOOR - 0.03;
-    const debris = assemble(fallenPieces(), mats.stone, 71);
-    const pit = rubbleRing(mats, 60, 0.28, 0.42, 14);
-    pivot.add(rockUnder(mats), disc, debris.mesh, pit.mesh);
-    parts.push(own(debris), own(pit));
+    pivot.add(disc);
 
     /* The five stones, each in its own holder so it can float, turn and settle on its own. */
     const holders: THREE.Group[] = [];
     const twist: number[] = [];
-    const focusU: Uniform<number>[] = [];
-    const glyphMats: THREE.LineBasicMaterial[] = [];
+    const runes: THREE.MeshStandardMaterial[] = [];
     const glyphGlows: THREE.Sprite[] = [];
     for (let i = 0; i < STONES; i++) {
         const a = A0 + i * STEP;
@@ -194,23 +77,44 @@ export function circle(mats: Mats, _n: number): Built {
         holder.rotation.y = Math.PI / 2 - a; // its +z, the outer face, looks out from the ring
         holder.userData.ry = holder.rotation.y;
         twist.push((hash(i, 77) - 0.5) * 2.4);
-        const pieces: Piece[] = [];
-        const top = stonePieces(300 + i, pieces);
-        const fu: Uniform<number> = { value: 0 };
-        focusU.push(fu);
-        const stone = assemble(pieces, seamMaterial(mats.stone, time, fu), 300 + i);
-        holder.add(stone.mesh);
-        parts.push(own(stone, i));
-        const gy = FLOOR + (top - FLOOR) * 0.48;
-        const lines = glyphLines(GLYPHS[i]!(), gy, STONE_D / 2 + 0.035, 0.85);
-        glyphMats.push(lines.material as THREE.LineBasicMaterial);
+        runes.push(new THREE.MeshStandardMaterial({ color: 0x262a31, roughness: 0.85, emissive: GLOW, emissiveIntensity: 0 }));
         const glow = glowSprite(mats, 0x9fc4ff, 0.95, 0);
-        glow.position.set(0, gy, STONE_D / 2 + 0.12);
+        glow.position.set(0, FLOOR + HEIGHTS[i]! * 0.48, STONE_D / 2 + 0.12);
+        glow.visible = false;
         glyphGlows.push(glow);
-        holder.add(lines, glow);
+        holder.add(glow);
         pivot.add(holder);
         holders.push(holder);
     }
+
+    // Until the model has come (or if it never does) the disc, the light and the smoke hold the station alone.
+    let ready = false;
+    loadSet()
+        .then((scene) => {
+            const base = scene.getObjectByName("Base")!.clone();
+            base.position.y = FLOOR;
+            pivot.add(base);
+            const set = (o: THREE.Object3D, rune?: THREE.Material) =>
+                o.traverse((m) => {
+                    if (!(m instanceof THREE.Mesh)) return;
+                    m.castShadow = m.receiveShadow = true;
+                    if (rune && (m.material as THREE.Material).name === "Rune") m.material = rune;
+                });
+            set(base);
+            holders.forEach((h, i) => {
+                const stone = scene.getObjectByName(`Stone${i}`)!.clone();
+                stone.position.y = FLOOR;
+                set(stone, runes[i]);
+                h.add(stone);
+            });
+            ready = true;
+        })
+        .catch((e) => console.warn("about: henge.glb did not load", e));
+    // The pointer over a stone: a box round it in its holder's space, the ray carried there from the station's.
+    const stoneBox = new THREE.Box3(new THREE.Vector3(-0.42, FLOOR - 0.1, -0.22), new THREE.Vector3(0.42, FLOOR + 2.25, 0.22));
+    const toLocal = new THREE.Matrix4();
+    const local = new THREE.Ray();
+    const hit = new THREE.Vector3();
 
     /* The ring of light: two hairlines laid step by step, so a draw range draws them round to any angle. */
     const SEGS = 96;
@@ -236,7 +140,7 @@ export function circle(mats: Mats, _n: number): Built {
     const coreGlow = glowSprite(mats, 0xbcd4ff, 1.3, 0.75);
     coreGlow.position.copy(core.position);
     const coal = glowSprite(mats, EMBER, 0.55, 0.22);
-    coal.position.set(0, FLOOR + 0.12, 0);
+    coal.position.set(0, FLOOR + 0.15, 0); // in the firebowl
     const CORE = 150;
     const SPARKS = 60;
     const motes = litPoints(CORE + SPARKS);
@@ -259,17 +163,16 @@ export function circle(mats: Mats, _n: number): Built {
         pivot.rotation.y = theta + sway;
         const close = smooth(clamp01((s - 0.9) / 0.1));
         for (let i = 0; i < STONES; i++) {
-            // Far from its moment a stone floats high, turned and parted; it settles and locks as its moment comes.
+            // Far from its moment a stone floats high and turned; it settles as its moment comes.
             const settle = smooth(clamp01(1 - (i - fc) / 1.4));
             const p = 1 - settle;
-            parted[i] = p;
-            focus[i] = Math.max(0, 1 - Math.abs(fc - i));
+            const focus = Math.max(0, 1 - Math.abs(fc - i));
+            rise[i] = p * 0.9;
             const h = holders[i]!;
-            h.position.y = p * 0.9;
+            h.position.y = rise[i]! + hover[i]! * 0.12;
             h.rotation.y = (h.userData.ry as number) + p * twist[i]!;
             h.rotation.z = p * twist[i]! * 0.25;
-            lit[i] = settle * Math.max(fc >= i ? 0.35 : 0.08, focus[i]!, close * 0.85);
-            focusU[i]!.value = settle * Math.max(focus[i]!, close * 0.6);
+            lit[i] = settle * Math.max(fc >= i ? 0.35 : 0.08, focus, close * 0.85);
         }
         // The ring of light is drawn behind the turning, its head always at the front, and closes at the end.
         const sweep = theta + STEP * close;
@@ -283,7 +186,7 @@ export function circle(mats: Mats, _n: number): Built {
 
     return {
         group,
-        parts,
+        parts: [],
         scrub,
         tick: (now) => {
             time.value = now;
@@ -294,13 +197,15 @@ export function circle(mats: Mats, _n: number): Built {
             pivot.position.y = Math.sin(now * 0.6) * 0.05;
             sway = Math.sin(now * 0.23) * 0.025;
             pivot.rotation.y = theta + sway;
-            // Glyphs flicker on noise, as igloo's electric rims do.
+            // Glyphs flicker on noise, as igloo's electric rims do; the one under the pointer burns steady and full.
             for (let i = 0; i < STONES; i++) {
-                const l = lit[i]! * (0.7 + 0.45 * noise2(now * 6, i * 7.3));
-                glyphMats[i]!.opacity = l;
+                hover[i]! += ((i === hovered ? 1 : 0) - hover[i]!) * 0.12;
+                holders[i]!.position.y = rise[i]! + hover[i]! * 0.12;
+                const l = Math.max(lit[i]! * (0.7 + 0.45 * noise2(now * 6, i * 7.3)), hover[i]!);
+                runes[i]!.emissiveIntensity = l * 2.4;
                 const g = glyphGlows[i]!;
                 (g.material as THREE.SpriteMaterial).opacity = l * 0.55;
-                g.visible = l > 0.01;
+                g.visible = ready && l > 0.01;
             }
             ringMat.opacity = 0.75 + Math.sin(now * 2.2) * 0.15;
             const { pos, size, life } = motes;
@@ -333,6 +238,23 @@ export function circle(mats: Mats, _n: number): Built {
             motes.geo.attributes.size!.needsUpdate = true;
             motes.geo.attributes.life!.needsUpdate = true;
         },
+        // The pointer over a stone: the nearest stone whose box the ray passes through.
+        point: (ray) => {
+            hovered = -1;
+            if (!ray || !ready) return;
+            group.updateMatrixWorld();
+            let near = Infinity;
+            for (let i = 0; i < STONES; i++) {
+                toLocal.copy(holders[i]!.matrixWorld).invert().multiply(group.matrixWorld);
+                if (!local.copy(ray).applyMatrix4(toLocal).intersectBox(stoneBox, hit)) continue;
+                const d = hit.distanceTo(local.origin);
+                if (d < near) {
+                    near = d;
+                    hovered = i;
+                }
+            }
+        },
+        hovered: () => hovered >= 0,
     };
 }
 

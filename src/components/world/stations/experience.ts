@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FLOOR, Mats, Built, Piece, Assembly, assemble, glowSprite, hash, clamp01, smooth, towerOf, noiseTexture } from "../kit";
-import { ribbon, smokeMaterial, ashField, emblemMaterials, plusMaterial, numeralTexture } from "./experience-extra";
+import { ribbon, smokeMaterial, ashField, emblemMaterials, plusMaterial, numeralTexture, clothTexture } from "./experience-extra";
 
 /*
  * The experience station, presented as igloo.inc presents its items: a war-standard carousel floating in the void, a
- * crown of timber turning round a stone column, one banner hung from it per role (newest first). Scrolling turns the
+ * crown of forged iron turning round a stone column, one banner hung from it per role (newest first). Scrolling turns the
  * crown so each role in turn swings round to the front, drops from its roll, catches a gust and writes its emblem on
  * in light; the rest pass by to the sides and behind, the front of the tilted crown low and the back high, so they
  * drift up and away as they leave, as igloo's items drift up through the frame. Smoke ribbons wind round it and ash
@@ -24,9 +25,14 @@ const SY = 26;
 const CW = 0.7; // cloth width
 const HW = CW / 2;
 const EA = 0.7; // how far down the cloth the emblem's centre sits
-const BEAM_Y = FLOOR + 3.15; // the crown's ring
-const ROD = -0.3; // the rod below the hook the cloth hangs from
-const R = 1.25; // the crown's radius
+const BEAM_Y = FLOOR + 3.15; // the crown's hoop
+// Where the ironwork puts things, as modelled in public/experience/crown.glb. A banner's pivot is where its hanger's
+// eye rests on the loop forged at its spoke's end; the cloth's top edge hangs below that, just above the feet of the
+// rings on the rod (0.3 below the pivot), so they pass through it.
+const RP = 1.352; // the loops, out from the axis
+const YP = 0.006; // and above the hoop's centre line
+const HANG = -0.322;
+const MODEL = "/experience/crown.glb";
 const TILT = 0.12; // the crown leans toward the camera
 const MARKS = 10; // "+" markers per emblem
 const TOP = FLOOR + 0.3 + 9 * 0.34; // top of the column
@@ -122,6 +128,14 @@ function columnPieces(): Piece[] {
 
 /* ------------------------------------------------------------------ the station */
 
+/*
+ * The ironwork is modelled in Blender: the crown (a hoop of beaded band iron riveted round, on a hub band), one spoke
+ * with its scrolls and the loop at its end, and the hanging: eye, swivel, bail, finialled oak rod and the rings the
+ * cloth hangs on. Fetched once for every banner station; the spoke and the hanging are cloned per role.
+ */
+let ironwork: Promise<THREE.Group> | null = null;
+const loadSet = () => (ironwork ??= new GLTFLoader().loadAsync(MODEL).then((g) => g.scene));
+
 export function banners(mats: Mats, count: number): Built {
     const n = Math.max(1, count);
     const group = new THREE.Group();
@@ -133,42 +147,18 @@ export function banners(mats: Mats, count: number): Built {
     const lifted = new THREE.Vector3();
     const column: Assembly = { ...col, hoverAt: (p) => col.hoverAt(p ? lifted.set(p.x, Math.max(p.y, TOP - 0.75), p.z) : null) };
 
-    // The crown: a timber ring on spokes, leaning toward the camera, turned by the scroll.
+    // The crown: the iron hoop on its spokes, leaning toward the camera, turned by the scroll.
     const crownTilt = new THREE.Group();
     crownTilt.position.y = BEAM_Y;
     crownTilt.rotation.x = TILT;
     const crown = new THREE.Group();
     crownTilt.add(crown);
     group.add(crownTilt);
-    const ringGeo = new THREE.TorusGeometry(R, 0.045, 6, 56);
-    ringGeo.rotateX(Math.PI / 2);
-    const ring = new THREE.Mesh(ringGeo, mats.wood);
-    ring.castShadow = true;
-    crown.add(ring);
-    const spokeGeo = new THREE.BoxGeometry(0.07, 0.07, R - 0.3);
-    for (let k = 0; k < n; k++) {
-        const sp = new THREE.Mesh(spokeGeo, mats.wood);
-        const a = (k / n) * Math.PI * 2;
-        sp.position.set(Math.sin(a) * (R + 0.3) * 0.5, 0, Math.cos(a) * (R + 0.3) * 0.5);
-        sp.rotation.y = a;
-        sp.castShadow = true;
-        crown.add(sp);
-    }
 
-    // Shared pieces of the hanging: chain links, the rod, the rope sling and its tassels.
-    const link = new THREE.TorusGeometry(0.028, 0.007, 5, 10);
-    const rod = new THREE.CylinderGeometry(0.022, 0.022, CW + 0.12, 8);
-    rod.rotateZ(Math.PI / 2);
-    const sling = new THREE.BufferGeometry();
-    sling.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute([0, -0.15, 0, -HW, ROD, 0, 0, -0.15, 0, HW, ROD, 0, -HW - 0.06, ROD, 0, -HW - 0.06, ROD - 0.14, 0, HW + 0.06, ROD, 0, HW + 0.06, ROD - 0.14, 0], 3),
-    );
-    const rope = new THREE.LineBasicMaterial({ color: 0x3d342c });
-
-    // The cloth's grid in its rest shape: x across, a = distance down its column; a swallow-tailed foot and a little
-    // torn at every edge, so no two banners hang alike. Its outline and hem drawn as seams that glow under the pointer,
-    // sharing the cloth's own positions so they cost nothing to move.
+    // The cloth's grid in its rest shape: x across, a = distance down its column, cut to a swallow tail at the foot.
+    // Its outline and hem drawn as seams that glow under the pointer, sharing the cloth's own positions so they cost
+    // nothing to move.
+    const lenAt = (x: number) => H - NOTCH * (1 - Math.abs(x) / HW);
     const cols = SX + 1;
     const verts = cols * (SY + 1);
     const seamIdx: number[] = [];
@@ -181,25 +171,27 @@ export function banners(mats: Mats, count: number): Built {
         for (let iy = 0; iy <= SY; iy++)
             for (let ix = 0; ix <= SX; ix++) {
                 const v = ix + iy * cols;
-                const xn = (ix / SX) * 2 - 1;
-                const len = H - NOTCH * (1 - Math.abs(xn)) - hash(ix, i, 9) * 0.07 - (hash(ix, i, 10) > 0.85 ? 0.12 : 0);
-                const f = iy / SY;
-                const fray = Math.abs(xn) > 0.99 && f > 0.25 ? (hash(iy, i, 11) - 0.3) * 0.035 * f : 0;
-                x0[v] = xn * HW - Math.sign(xn) * fray;
-                a0[v] = f * len;
+                x0[v] = ((ix / SX) * 2 - 1) * HW;
+                a0[v] = (iy / SY) * lenAt(x0[v]!);
             }
         const geo = new THREE.PlaneGeometry(1, 1, SX, SY);
         // A loose fixed bound, so the pointer's ray can test the cloth however it moves.
         geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -1, 0), 1.6);
         const pos = geo.attributes.position as THREE.BufferAttribute;
         const nor = geo.attributes.normal as THREE.BufferAttribute;
+
+        // The emblem: strokes and glints on one buffer that rides on the cloth, the same drawing embroidered into the
+        // cloth's texture (mapped down each column by its length, as the grid is) for the light to write over.
+        const { xy, w } = emblem(i % 4);
+        const stitched = xy.map((c, k) => (k % 2 ? (EA - c) / lenAt(xy[k - 1]!) : (c / HW + 1) / 2));
+        // Woven wool: the fringe is cut out of the texture by alpha, so it hangs as threads with the cloth.
         const cloth = new THREE.Mesh(
             geo,
-            new THREE.MeshStandardMaterial({ color: CLOTH[i % CLOTH.length], roughness: 0.95, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 1.5, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+            new THREE.MeshStandardMaterial({ map: clothTexture(CLOTH[i % CLOTH.length]!, stitched), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 1.2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
         );
         cloth.castShadow = cloth.receiveShadow = true;
         cloth.frustumCulled = false;
-        cloth.position.y = ROD;
+        cloth.position.y = HANG;
         cloth.userData.flag = i;
 
         const seamGeo = new THREE.BufferGeometry();
@@ -208,10 +200,8 @@ export function banners(mats: Mats, count: number): Built {
         const seamMat = new THREE.LineBasicMaterial({ color: 0xffe9c4, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
         const seams = new THREE.LineSegments(seamGeo, seamMat);
         seams.frustumCulled = false;
-        seams.position.y = ROD;
+        seams.position.y = HANG;
 
-        // The emblem: strokes and glints on one buffer that rides on the cloth.
-        const { xy, w } = emblem(i % 4);
         const pts = xy.length / 2;
         const ex = new Float32Array(pts);
         const ea = new Float32Array(pts);
@@ -227,13 +217,13 @@ export function banners(mats: Mats, count: number): Built {
         const glints = new THREE.Points(embGeo, emb.points);
         for (const o of [strokes, glints]) {
             o.frustumCulled = false;
-            o.position.y = ROD;
+            o.position.y = HANG;
             o.renderOrder = 2;
         }
         const glow = glowSprite(mats, 0xffe2b0, 0.75, 0);
 
         // Hover dressing: "+" markers on a few emblem points, hairlines to them from the pointer and a callout from
-        // the rod to the banner's number.
+        // the cloth's top corner to the banner's number.
         const nodes = Array.from({ length: MARKS }, (_, k) => Math.floor(pts * (0.12 + (0.86 * k) / MARKS)));
         const markGeo = new THREE.BufferGeometry();
         markGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MARKS * 3), 3));
@@ -246,25 +236,16 @@ export function banners(mats: Mats, count: number): Built {
         const plex = new THREE.LineSegments(plexGeo, plexMat);
         for (const o of [marks, plex]) {
             o.frustumCulled = false;
-            o.position.y = ROD;
+            o.position.y = HANG;
             o.renderOrder = 3;
         }
         const numeral = new THREE.Sprite(new THREE.SpriteMaterial({ map: numeralTexture(i), transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
         numeral.scale.set(0.5, 0.25, 1);
-        numeral.position.set(HW + 0.36, ROD + 0.12, 0.04);
+        numeral.position.set(HW + 0.36, HANG + 0.12, 0.04);
 
-        // The hook on the crown is the pivot: the banner swings out and turns about it.
+        // The eye resting on the spoke's loop is the pivot: the banner swings out and turns about it.
         const pivot = new THREE.Group();
-        for (let k = 0; k < 3; k++) {
-            const l = new THREE.Mesh(link, mats.dark);
-            l.position.y = -0.03 - k * 0.045;
-            l.rotation.y = (k % 2) * Math.PI * 0.5;
-            pivot.add(l);
-        }
-        const r = new THREE.Mesh(rod, mats.wood);
-        r.position.y = ROD;
-        r.castShadow = true;
-        pivot.add(r, new THREE.LineSegments(sling, rope), cloth, seams, strokes, glints, glow, marks, plex, numeral);
+        pivot.add(cloth, seams, strokes, glints, glow, marks, plex, numeral);
         group.add(pivot);
         return {
             pivot, cloth, pos, nor, x0, a0, ex, ea, embGeo, emb, glow, seamMat, nodes, markGeo, markMat, plexGeo, plexMat, numeral,
@@ -274,6 +255,25 @@ export function banners(mats: Mats, count: number): Built {
     });
     type Flag = (typeof flags)[number];
     const clothes = flags.map((f) => f.cloth);
+
+    // The ironwork, when it comes: the crown and a spoke per role turn with the crown; each banner's hanging rides on
+    // its pivot. Without it the cloth hangs in the mist on its own, which still reads.
+    loadSet()
+        .then((scene) => {
+            const part = (name: string) => {
+                const o = scene.getObjectByName(name)!.clone();
+                o.castShadow = o.receiveShadow = true;
+                return o;
+            };
+            crown.add(part("Crown"));
+            for (let k = 0; k < n; k++) {
+                const spoke = part("Spoke");
+                spoke.rotation.y = (k / n) * Math.PI * 2;
+                crown.add(spoke);
+            }
+            for (const b of flags) b.pivot.add(part("Hanger"), part("Rod"));
+        })
+        .catch((e) => console.warn("experience: crown.glb did not load", e));
 
     // Where a point of the cloth (x across, a down its column) is now: the part already dropped hangs and waves, the
     // rest is wound on a roll under the rod. Written straight into `out` so nothing is allocated in the frame loop.
@@ -385,8 +385,7 @@ export function banners(mats: Mats, count: number): Built {
             ash.uniforms.uTime!.value = time;
             flags.forEach((b, i) => {
                 // Hung from the leaning crown: low in front, high behind, so a banner rises as it leaves.
-                const cz = Math.cos(b.phi) * R;
-                b.pivot.position.set(Math.sin(b.phi) * R, BEAM_Y - 0.02 - cz * Math.sin(TILT), cz * Math.cos(TILT));
+                b.pivot.position.set(Math.sin(b.phi) * RP, YP, Math.cos(b.phi) * RP).applyEuler(crownTilt.rotation).add(crownTilt.position);
                 // Each turns partly toward the camera; the one in front swings out toward it, and the hovered one more.
                 const k = time ? 1 - Math.exp(-dt * 6) : 1;
                 b.hov += ((hovered === i ? 1 : 0) - b.hov) * k;
@@ -430,7 +429,7 @@ export function banners(mats: Mats, count: number): Built {
                 u.uTime.value = time;
                 u.uOpacity.value = shown * (0.4 + 0.6 * b.act) * (1 + b.hov * 0.5);
                 place(b, 0, EA, tmp, 0, 0.05);
-                b.glow.position.set(tmp[0]!, tmp[1]! + ROD, tmp[2]!);
+                b.glow.position.set(tmp[0]!, tmp[1]! + HANG, tmp[2]!);
                 (b.glow.material as THREE.SpriteMaterial).opacity = shown * b.reveal * (b.act * 0.3 + b.hov * 0.3);
 
                 // Hover dressing, only worked out while it shows.

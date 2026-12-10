@@ -397,17 +397,6 @@ export function standingStone(mats: Mats, seed: number, h = 2.6, w = 0.95, sigil
     return holder;
 }
 
-export function rubbleRing(mats: Mats, seed: number, r0: number, r1: number, n: number) {
-    const pieces: Piece[] = [];
-    for (let i = 0; i < n; i++) {
-        const a = hash(i, seed) * Math.PI * 2;
-        const r = r0 + hash(i, seed, 1) * (r1 - r0);
-        const s = 0.12 + hash(i, seed, 2) * 0.22;
-        pieces.push({ x: Math.cos(a) * r, y: FLOOR + s * 0.35, z: Math.sin(a) * r, w: s * 1.4, h: s, d: s * 1.2, ry: hash(i, seed, 3) * 3 });
-    }
-    return assemble(pieces, mats.dark, seed);
-}
-
 /** The keep's blocks, placed, without building anything: for the motes at the end. */
 export function keepShape(): Piece[] {
     const S = 0.55;

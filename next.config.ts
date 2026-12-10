@@ -25,9 +25,11 @@ const contentSecurityPolicy = [
   "script-src 'self' 'unsafe-inline'",
   "script-src-attr 'none'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self'",
+  // GLTFLoader decodes images packed inside .glb files from blob: URLs,
+  // through an <img> in some browsers and through fetch() in Chrome.
+  "img-src 'self' blob:",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' blob:",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

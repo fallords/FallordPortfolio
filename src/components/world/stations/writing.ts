@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { FLOOR, EMBER, Mats, assemble, Built, Assembly, glowSprite, hash, clamp01, smooth } from "../kit";
-import { emblemOf, pageTexture, edgeTexture, bendPage, PAGE_N, PAGE_M, emblemPoints, inkSamples, revealPaper, seamStone, litPoints, blurredAtlas } from "./writing-extra";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { FLOOR, EMBER, Mats, Built, glowSprite, hash, clamp01, smooth } from "../kit";
+import { emblemOf, pageTexture, edgeTexture, bendPage, PAGE_N, PAGE_M, emblemPoints, inkSamples, revealPaper, litPoints, blurredAtlas } from "./writing-extra";
 
 /*
- * A heavy book open on a stone lectern whose seams glow, a candle on a pillar beside it, loose leaves at its foot,
+ * A heavy book open on an oak lectern on a stone dais, a candle on an iron stand beside it, loose leaves at its foot,
  * blurred words of the piece's title drifting in the mist round it. Scrolling through the station reads the book, the
  * way igloo's scenes play as you scroll through them: the ink of the top page lifts off as particles (the written
  * strokes sampled into points), the leaf turns, bending as paper does, the writing on its back sweeps in scrambled and
@@ -23,11 +24,20 @@ const LOOSE = 6; // loose leaves at the lectern's foot
 const DUST = 140;
 const PAGE_L = 0.52; // spine to fore-edge
 const PAGE_D = 0.72; // head to tail
-const TOP = 0.1; // the top of the blocks of pages, in the book's own space
+const TOP = 0.075; // the top of the blocks of pages at the gutter, in the book's own space
 const STEP = 0.0014; // how far apart the turning leaves lie, so they never fight for the same depth
 const FLY = 0.22; // the share of the scroll one particle takes from page to emblem
 const turnAt = (i: number) => 0.06 + i * 0.095; // when leaf i starts to turn
 const peelAt = (i: number) => turnAt(i) - 0.05; // when its ink starts to lift off
+
+/*
+ * The dais, lectern, candlestand and the bound book are modelled in Blender (bevelled, the oak and stone baked to
+ * textures) and fetched once for every writing station. "Set" stands with its foot at the floor; "Book" is in the
+ * book's own space, its page blocks curved as a leaf lies at rest (bendPage), so the turning leaves lie on them.
+ * Its materials are named so each station can put its own leather, metal and writing in their place.
+ */
+let lectern: Promise<THREE.Group> | null = null;
+const loadSet = () => (lectern ??= new GLTFLoader().loadAsync("/writing/lectern.glb").then((g) => g.scene));
 
 export function tome(mats: Mats, seed: number): Built {
     const group = new THREE.Group();
@@ -39,99 +49,73 @@ export function tome(mats: Mats, seed: number): Built {
     const metalColor = lora ? 0x8a6a3a : 0x55595e;
     const glyph = new THREE.Color(lora ? 0xd6ebff : 0xffdcaa);
 
-    /* -------------------------------------------------------------- the lectern and the candle's pillar, hewn */
+    /* -------------------------------------------------------------- the lectern, the book on it, the candle */
 
-    const D = Math.PI / 2;
-    const stone = seamStone(mats.stone);
-    const lectern = assemble(
-        [
-            { x: -0.5, y: FLOOR + 0.1, z: 0, w: 0.9, h: 0.2, d: 1.2 },
-            { x: 0.42, y: FLOOR + 0.1, z: 0.02, w: 0.9, h: 0.2, d: 1.15, shade: 0.9 },
-            { x: 0, y: FLOOR + 0.33, z: 0, w: 0.5, h: 0.26, d: 0.45 },
-            { x: 0, y: FLOOR + 0.6, z: 0, w: 0.44, h: 0.28, d: 0.4, ry: 0.08, shade: 0.92 },
-            { x: 0, y: FLOOR + 0.87, z: 0, w: 0.48, h: 0.26, d: 0.43, ry: -0.05 },
-            { x: 0, y: FLOOR + 1.06, z: 0, w: 0.75, h: 0.12, d: 0.6 },
-            // The sloping desk: turned a quarter about y, so its tilt about z slopes it toward the reader.
-            { x: -0.3, y: FLOOR + 1.27, z: 0, w: 0.82, h: 0.1, d: 0.58, ry: D, rz: TILT },
-            { x: 0.3, y: FLOOR + 1.27, z: 0, w: 0.82, h: 0.1, d: 0.58, ry: D, rz: TILT, shade: 0.93 },
-            { x: 0, y: FLOOR + 1.2, z: 0.42, w: 1.25, h: 0.09, d: 0.07, shade: 0.85 },
-            // The candle's pillar.
-            { x: 0.95, y: FLOOR + 0.35, z: -0.3, w: 0.3, h: 0.3, d: 0.3 },
-            { x: 0.95, y: FLOOR + 0.63, z: -0.3, w: 0.27, h: 0.26, d: 0.27, ry: 0.3, shade: 0.9 },
-            { x: 0.95, y: FLOOR + 0.88, z: -0.3, w: 0.3, h: 0.24, d: 0.3 },
-            { x: 0.95, y: FLOOR + 1.04, z: -0.3, w: 0.36, h: 0.08, d: 0.36 },
-        ],
-        stone.mat,
-        80 + seed,
-    );
-    rig.add(lectern.mesh);
-    // The world finds the pointer in the station's space; the lectern stands in the moving rig, so carry it across.
-    const rigInv = new THREE.Matrix4();
-    const hp = new THREE.Vector3();
-    const lecternPart: Assembly = { ...lectern, hoverAt: (p) => lectern.hoverAt(p ? hp.copy(p).applyMatrix4(rigInv) : null) };
-
-    /* -------------------------------------------------------------- the book */
-
+    // Everything that stands on the dais waits, hidden, until the model has come; the leaves would hang in the air.
+    const held = new THREE.Group();
+    held.visible = false;
+    rig.add(held);
     const book = new THREE.Group();
-    // On the desk: its centre, lifted along the desk's face by half its thickness.
+    // On the desk: the book's back on the desk's face, which slopes toward the reader.
     book.position.set(0, FLOOR + 1.27 + Math.cos(TILT) * 0.052, Math.sin(TILT) * 0.052);
     book.rotation.x = TILT;
-    rig.add(book);
+    held.add(book);
     const cover = new THREE.MeshStandardMaterial({ color: leather, roughness: 0.85, bumpMap: mats.cloth, bumpScale: 1.5 });
     const metal = new THREE.MeshStandardMaterial({ color: metalColor, roughness: 0.45, metalness: 0.55 });
     const mark = emblemOf(seed);
     const script = pageTexture(seed, null);
     const front = pageTexture(seed + 7, mark);
-    const edge = new THREE.MeshStandardMaterial({ map: edgeTexture(), roughness: 1 });
+    // The model's UVs are glTF's, upside down to a canvas texture's: the page tops take their writing unflipped.
+    front.flipY = false;
+    const scriptTop = script.clone();
+    scriptTop.flipY = false;
+    scriptTop.needsUpdate = true;
     const inked = new THREE.MeshStandardMaterial({ map: script, roughness: 1, bumpMap: mats.cloth, bumpScale: 0.4, side: THREE.DoubleSide });
-    const frontPaper = new THREE.MeshStandardMaterial({ map: front, roughness: 1, bumpMap: mats.cloth, bumpScale: 0.4 });
-    const coverGeo = new THREE.BoxGeometry(0.56, 0.03, 0.78);
-    const blockGeo = new THREE.BoxGeometry(0.51, 0.07, 0.72);
-    const cornerGeo = new THREE.BoxGeometry(0.08, 0.036, 0.08);
-    [-1, 1].forEach((dir) => {
-        const c = new THREE.Mesh(coverGeo, cover);
-        c.position.set(dir * 0.29, 0.015, 0);
-        // A block of pages: fore-edge lines on its sides, writing on top (the frontispiece on the left).
-        const block = new THREE.Mesh(blockGeo, [edge, edge, dir < 0 ? frontPaper : inked, edge, edge, edge]);
-        block.position.set(dir * 0.27, TOP - 0.035, 0);
-        book.add(c, block);
-        for (const z of [-1, 1]) {
-            const k = new THREE.Mesh(cornerGeo, metal);
-            k.position.set(dir * 0.54, 0.015, z * 0.36);
-            book.add(k);
-        }
-    });
-    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.78, 12, 1, true, Math.PI / 2, Math.PI), cover);
-    spine.rotation.x = Math.PI / 2;
-    spine.position.y = 0.01;
-    book.add(spine);
-    // Two clasps: leather straps hanging off the fore-edge of the right cover, a metal catch at each end.
-    const strapGeo = new THREE.BoxGeometry(0.14, 0.01, 0.06);
-    const catchGeo = new THREE.BoxGeometry(0.04, 0.02, 0.08);
-    for (const z of [-0.2, 0.2]) {
-        const strap = new THREE.Group();
-        strap.position.set(0.56, 0.02, z);
-        strap.rotation.z = -1.1;
-        const s = new THREE.Mesh(strapGeo, cover);
-        s.position.x = 0.07;
-        const k = new THREE.Mesh(catchGeo, metal);
-        k.position.x = 0.15;
-        strap.add(s, k);
-        book.add(strap);
-    }
-    book.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    const paper = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 1, bumpMap: mats.cloth, bumpScale: 0.4 });
+    const ours: Record<string, THREE.Material> = {
+        Leather: cover,
+        Brass: metal,
+        PaperL: paper(front), // the frontispiece
+        PaperR: paper(scriptTop),
+        PageEdge: new THREE.MeshStandardMaterial({ map: edgeTexture(), roughness: 1 }),
+    };
+    loadSet()
+        .then((scene) => {
+            const set = scene.getObjectByName("Set")!.clone();
+            const bound = scene.getObjectByName("Book")!.clone();
+            set.position.y = FLOOR;
+            for (const o of [set, bound])
+                o.traverse((m) => {
+                    if (!(m instanceof THREE.Mesh)) return;
+                    m.castShadow = m.receiveShadow = true;
+                    m.material = ours[(m.material as THREE.Material).name] ?? m.material;
+                });
+            held.add(set);
+            book.add(bound);
+            held.visible = true;
+        })
+        // Without it the station is its drifting words and particles alone, which still read.
+        .catch((e) => console.warn("writing: lectern.glb did not load", e));
+    // Rough boxes round what stands on the dais, in the rig's space: the pointer in any of them is over the piece.
+    const solid = [
+        new THREE.Box3(new THREE.Vector3(-1.05, FLOOR, -0.63), new THREE.Vector3(1.25, FLOOR + 0.2, 0.62)),
+        new THREE.Box3(new THREE.Vector3(-0.72, FLOOR + 0.2, -0.5), new THREE.Vector3(0.72, FLOOR + 1.52, 0.52)),
+        new THREE.Box3(new THREE.Vector3(0.76, FLOOR + 0.2, -0.5), new THREE.Vector3(1.14, FLOOR + 1.48, -0.1)),
+    ];
+    // The world finds the pointer in the station's space; the set stands in the moving rig, so carry it across.
+    const rigInv = new THREE.Matrix4();
 
     // The leaves that turn: each its own geometry, bent every frame it moves, and its own ink, which can come and go.
     const leaves = Array.from({ length: LEAVES }, () => {
         const geo = new THREE.PlaneGeometry(1, 1, PAGE_N, PAGE_M);
-        const paper = revealPaper(script, mats.cloth);
-        const mesh = new THREE.Mesh(geo, paper.mat);
+        const leaf = revealPaper(script, mats.cloth);
+        const mesh = new THREE.Mesh(geo, leaf.mat);
         mesh.castShadow = true;
         book.add(mesh);
-        return { geo, reveal: paper.reveal, last: -1 };
+        return { geo, reveal: leaf.reveal, last: -1 };
     });
 
-    // The ribbon: along the gutter of the open pages, then hanging over the tail, swaying.
+    // The ribbon: along the gutter of the open pages, over the desk's lip, then hanging from it, swaying.
     const RIB = 20;
     const ribbon = new THREE.PlaneGeometry(1, 1, 1, RIB);
     const ribbonMesh = new THREE.Mesh(ribbon, new THREE.MeshStandardMaterial({ color: lora ? 0x8c1f1a : 0x24456a, roughness: 0.6, side: THREE.DoubleSide }));
@@ -145,27 +129,11 @@ export function tome(mats: Mats, seed: number): Built {
 
     const CX = 0.95;
     const CZ = -0.3;
-    const CB = FLOOR + 1.08; // the top of its pillar
+    const CB = FLOOR + 1.08; // the floor of the stand's pan, where the candle (in the model) stands
+    // One drop of wax that keeps sliding down the candle and forming again.
     const wax = new THREE.MeshStandardMaterial({ color: 0xe4dac4, roughness: 0.55 });
-    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.3, 14), wax);
-    candle.position.set(CX, CB + 0.15, CZ);
-    const pool = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.014, 16), wax);
-    pool.position.set(CX + 0.02, CB + 0.007, CZ + 0.01);
-    rig.add(candle, pool);
-    // Runs of wax down its side, and one drop that keeps sliding down and forming again.
-    const runGeo = new THREE.CapsuleGeometry(0.012, 1, 3, 6);
-    for (let i = 0; i < 5; i++) {
-        const a = hash(i, seed, 20) * Math.PI * 2;
-        const l = 0.04 + hash(i, seed, 21) * 0.14;
-        const run = new THREE.Mesh(runGeo, wax);
-        run.scale.set(1, l, 1);
-        run.position.set(CX + Math.cos(a) * 0.048, CB + 0.3 - l / 2 - 0.01, CZ + Math.sin(a) * 0.048);
-        rig.add(run);
-    }
     const drop = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), wax);
-    rig.add(drop);
-    const wick = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.03, 4), new THREE.MeshBasicMaterial({ color: 0x1a1410 }));
-    wick.position.set(CX, CB + 0.315, CZ);
+    held.add(drop);
     const flame = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
     flame.position.set(CX, CB + 0.36, CZ);
     const halo = glowSprite(mats, EMBER, 0.45, 0.85);
@@ -177,7 +145,8 @@ export function tome(mats: Mats, seed: number): Built {
     // Cold blue-white from the far side, so the stone has igloo's two lights: warm flame, cold sky.
     const cold = new THREE.PointLight(0xcfe0ff, 1.4, 5, 2);
     cold.position.set(-1.1, FLOOR + 2.3, -0.9);
-    rig.add(wick, flame, halo, core, light, cold);
+    held.add(flame, halo, core);
+    rig.add(light, cold);
 
     /* -------------------------------------------------------------- the particles: ink to emblem */
 
@@ -230,9 +199,11 @@ export function tome(mats: Mats, seed: number): Built {
     markLight.position.set(E.x, E.y, E.z + 0.2);
     rig.add(particles, markLight);
 
-    // The pointer's ray, in the rig's space, or none.
+    // The pointer's ray, in the rig's space, or none; whether it is over the set, and how lit by that it is now.
     const ray = new THREE.Ray();
     let pointing = false;
+    let over = false;
+    let hv = 0;
 
     /* -------------------------------------------------------------- loose leaves and dust */
 
@@ -244,13 +215,11 @@ export function tome(mats: Mats, seed: number): Built {
     const loose = Array.from({ length: LOOSE }, (_, i) => {
         const m = new THREE.Mesh(looseGeo, inked);
         m.castShadow = true;
-        const onPillar = i === LOOSE - 1;
-        const rest = onPillar
-            ? new THREE.Vector3(CX - 0.06, CB + 0.004, CZ + 0.13)
-            : new THREE.Vector3(-0.85 + hash(i, seed, 51) * 1.6, FLOOR + 0.202 + i * 0.002, -0.4 + hash(i, seed, 52) * 0.8);
-        // Not where the lectern's column stands.
-        if (!onPillar && Math.abs(rest.x) < 0.33 && Math.abs(rest.z) < 0.3) rest.x += 0.45 * Math.sign(rest.x || 1);
-        rig.add(m);
+        const rest = new THREE.Vector3(-0.85 + hash(i, seed, 51) * 1.6, FLOOR + 0.202 + i * 0.002, -0.4 + hash(i, seed, 52) * 0.8);
+        // Not on the lectern's feet nor the candlestand's: pushed sideways clear of them, staying on the dais.
+        if (Math.hypot(rest.x, rest.z) < 0.5) rest.x = Math.sign(rest.x || 1) * Math.sqrt(0.25 - rest.z ** 2);
+        if (Math.hypot(rest.x - CX, rest.z - CZ) < 0.32) rest.x = CX - 0.32;
+        held.add(m);
         return { m, rest, ry: hash(i, seed, 50) * Math.PI * 2, start: 0.12 + i * 0.07, dir: i % 2 ? 1 : -1 };
     });
 
@@ -295,16 +264,20 @@ export function tome(mats: Mats, seed: number): Built {
     let last = -1;
     return {
         group,
-        parts: [lecternPart],
+        parts: [],
         scrub: (amount) => (s = amount),
         point: (r) => {
             pointing = !!r;
             if (r) ray.copy(r).applyMatrix4(rigInv);
+            over = pointing && held.visible && solid.some((b) => ray.intersectsBox(b));
         },
+        hovered: () => over,
         tick: (time) => {
             const dt = last < 0 || time <= last ? 0 : Math.min(0.05, time - last);
             last = time;
-            stone.time.value = time;
+            // Under the pointer the candle flares, the cold light lifts and the next leaf rises higher in the draught.
+            hv = dt ? hv + ((over ? 1 : 0) - hv) * (1 - Math.exp(-dt * 6)) : over ? 1 : 0;
+            cold.intensity = 1.4 + hv * 1.2;
 
             // The scene passes through the frame: it rises and turns a little as the reader scrolls on.
             rig.position.y = (s - 0.5) * 0.5;
@@ -318,7 +291,7 @@ export function tome(mats: Mats, seed: number): Built {
                 const p = smooth(clamp01((s - turnAt(i)) / 0.18));
                 // Its ink lifts off before it turns; the writing on its back sweeps in once it has landed.
                 leaf.reveal.set(1 - smooth(clamp01((s - peelAt(i)) / 0.07)), smooth(clamp01((s - turnAt(i) - 0.15) / 0.12)));
-                const flutter = p === 0 && stirring ? 0.07 * (0.6 + 0.4 * Math.sin(time * 2.1 + seed)) : 0;
+                const flutter = p === 0 && stirring ? (0.07 + hv * 0.18) * (0.6 + 0.4 * Math.sin(time * 2.1 + seed)) : 0;
                 if (p === 0) stirring = false;
                 const key = p * 10 + flutter;
                 if (key === leaf.last) return;
@@ -328,16 +301,19 @@ export function tome(mats: Mats, seed: number): Built {
             });
 
             const rp = ribbon.attributes.position as THREE.BufferAttribute;
-            const ry = TOP + (LEAVES + 1) * STEP;
+            const ry = TOP + 0.012 + (LEAVES + 1) * STEP;
             for (let r = 0; r <= RIB; r++) {
                 let x = 0.03;
                 let y = ry;
                 let z = -0.36 + Math.min(r, 12) * 0.06;
                 if (r > 12) {
-                    const d = (r - 12) * 0.032;
-                    x += Math.sin(time * 1.3 + seed) * 0.05 * (d / 0.26) ** 1.5 + s * 0.02;
-                    y += downY * d;
-                    z += downZ * d + Math.sin(time * 0.9) * 0.01 * d;
+                    // Over the lip (its top at y 0.03, z 0.41 to 0.445) and past the desk's edge (z 0.46), then down.
+                    const [lz, ly] = r === 13 ? [0.43, 0.05] : [0.475, 0.012];
+                    const d = Math.max(0, r - 14) * 0.035;
+                    const k = d / 0.21; // 0 where it leaves the desk, 1 at its end
+                    x += Math.sin(time * 1.3 + seed) * 0.05 * k ** 1.5 + s * 0.02 * k;
+                    y = ly + downY * d;
+                    z = lz + downZ * d + Math.sin(time * 0.9) * 0.01 * d;
                 }
                 rp.setXYZ(r * 2, x - 0.016, y, z);
                 rp.setXYZ(r * 2 + 1, x + 0.016, y, z);
@@ -346,7 +322,7 @@ export function tome(mats: Mats, seed: number): Built {
             ribbon.computeVertexNormals();
 
             // The candle: a flicker in two rhythms, a lean, and its drop of wax sliding down.
-            const f = 1 + Math.sin(time * 12 + seed) * 0.12 + Math.sin(time * 19.3) * 0.06 + Math.sin(time * 3.1) * 0.05;
+            const f = (1 + Math.sin(time * 12 + seed) * 0.12 + Math.sin(time * 19.3) * 0.06 + Math.sin(time * 3.1) * 0.05) * (1 + hv * 0.3);
             light.intensity = 2.4 * f;
             halo.scale.setScalar(0.45 * f);
             core.scale.setScalar(0.12 * (0.9 + f * 0.1));

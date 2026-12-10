@@ -464,8 +464,8 @@ CSP:
 
 ```
 default-src 'none'; script-src 'self' 'unsafe-inline'; script-src-attr 'none';
-style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self';
-connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none';
+style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self';
+connect-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'; upgrade-insecure-requests
 ```
 

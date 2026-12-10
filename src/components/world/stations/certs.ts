@@ -1,14 +1,16 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FLOOR, hash, smooth, clamp01, Mats, Built, glowSprite } from "../kit";
 import {
-    OPEN_W, OPEN_H, BORDER, parseList, frameGeometry, giltGeometry, sealGeometry, ribbonGeometry, withGlow, imageMaterial, nameCard,
+    OPEN_W, OPEN_H, BORDER, parseList, withGlow, imageMaterial, nameCard,
     smokeRibbons, sealMotes, plusMarkers, numeral,
 } from "./certs-extra";
 
 /*
- * The gallery of certificates. Each certificate hangs in the mist in a carved oak frame with a gilt fillet, on two
- * iron chains, a red wax seal on ribbons at its lower corner; the picture itself sits inside, a little parchment-tinted
- * and darkened toward its edges. A certificate with no picture shows a parchment card with its name. The frames hang
+ * The gallery of certificates. Each certificate hangs in the mist in a moulded oak frame with mitred corners and a gilt
+ * slip, on two forged chains from screw eyes, a pendant wax seal on ribbons below its lower corner; the picture itself
+ * sits inside, a little parchment-tinted and darkened toward its edges. The frame set is modelled in Blender
+ * (public/certs/frame.glb), loaded once and drawn as one instance per certificate. A certificate with no picture shows a parchment card with its name. The frames hang
  * one above another: as the reader scrolls through the station they rise past one at a time, bottom to top, like
  * turning the leaves of a book; the one in front comes forward, larger and lit, the others tip back and sink into the
  * mist. Smoke ribbons drift through, motes rise from the front seal as small lit spheres. Hovering a frame lifts and
@@ -18,8 +20,8 @@ import {
 
 const GAP = 1.45; // between one frame and the next, up the gallery
 const SHOWN = 2.6; // frames further than this (in frames) from the front one are not drawn
-const CHAIN = 10; // links in each of a frame's two chains
-const LINK = 0.085;
+const MODEL = "/certs/frame.glb";
+const SEAL_AT = new THREE.Vector3(0.52, -0.76, 0.025); // the seal's face in the model, where the motes rise from
 
 export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const group = new THREE.Group();
@@ -27,24 +29,35 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const names = parseList(el?.dataset.names);
     const count = Math.max(1, Math.min(16, images.length || names.length || n));
 
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 0.72, bumpMap: mats.cloth, bumpScale: 1.2 });
-    const giltGeo = giltGeometry();
-    const giltMat = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.85, roughness: 0.35 });
-    const giltGlow = withGlow(giltMat, giltGeo, count);
-    const sealGeo = sealGeometry();
-    const waxMat = new THREE.MeshPhysicalMaterial({ color: 0x7a120e, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.25 });
-    const waxGlow = withGlow(waxMat, sealGeo, count);
-    const frames = new THREE.InstancedMesh(frameGeometry(), frameMat, count);
-    const gilt = new THREE.InstancedMesh(giltGeo, giltMat, count);
     // The parchment behind the picture, showing round it when the picture's shape is not the frame's.
     const backing = new THREE.InstancedMesh(new THREE.PlaneGeometry(OPEN_W, OPEN_H), new THREE.MeshStandardMaterial({ color: 0xe6d8b8, roughness: 0.9, bumpMap: mats.cloth, bumpScale: 0.5 }), count);
-    const sealMesh = new THREE.InstancedMesh(sealGeo, waxMat, count);
-    const ribbons = new THREE.InstancedMesh(ribbonGeometry(), new THREE.MeshStandardMaterial({ color: 0x5e1a16, roughness: 0.75, side: THREE.DoubleSide }), count);
-    const links = new THREE.InstancedMesh(new THREE.TorusGeometry(0.03, 0.007, 6, 12).scale(1, 1.5, 1), mats.dark, count * 2 * CHAIN);
-    for (const mesh of [frames, gilt, backing, sealMesh, ribbons, links]) {
-        mesh.castShadow = true;
-        mesh.frustumCulled = false; // the frames travel far from where the instances' bounds were taken
-    }
+    backing.castShadow = true;
+    backing.frustumCulled = false; // the frames travel far from where the instances' bounds were taken
+
+    // The frame set, one instanced mesh per part of the model, all placed by the frame's own matrix. Until the model
+    // arrives (or if it never does) the pictures hang bare on their parchment, which still reads.
+    const body: THREE.InstancedMesh[] = [];
+    let giltGlow: THREE.InstancedBufferAttribute | null = null;
+    let waxGlow: THREE.InstancedBufferAttribute | null = null;
+    new GLTFLoader().load(
+        MODEL,
+        (gltf) => {
+            gltf.scene.traverse((o) => {
+                if (!(o instanceof THREE.Mesh)) return;
+                const mat = o.material as THREE.MeshStandardMaterial;
+                if (o.name === "slip") giltGlow = withGlow(mat, o.geometry, count);
+                if (o.name === "seal") waxGlow = withGlow(mat, o.geometry, count);
+                const mesh = new THREE.InstancedMesh(o.geometry, mat, count);
+                mesh.castShadow = true;
+                mesh.frustumCulled = false;
+                body.push(mesh);
+            });
+            group.add(...body);
+            layout(0);
+        },
+        undefined,
+        () => {},
+    );
 
     // The pictures: one mesh each (each has its own texture). The name card shows until the picture has loaded.
     const plane = new THREE.PlaneGeometry(OPEN_W * 0.94, OPEN_H * 0.94);
@@ -80,20 +93,9 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
         });
     };
 
-    // Where each part sits on its frame.
-    const at = (x: number, y: number, z: number, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(1, 1, 1));
-    const backAt = at(0, 0, -0.02);
+    // Where the parchment and the picture sit in the frame: just behind the gilt slip's back.
+    const backAt = new THREE.Matrix4().makeTranslation(0, 0, -0.02);
     const picAt = new THREE.Vector3(0, 0, -0.01);
-    const sealAt = at(OPEN_W / 2 + BORDER * 0.2, -OPEN_H / 2 - BORDER * 0.25, 0.085, -0.3);
-    const ribbonAt = at(OPEN_W / 2 + BORDER * 0.2, -OPEN_H / 2 - BORDER * 0.3, 0.07, -0.1);
-    const linkAt: THREE.Matrix4[] = [];
-    for (const side of [-1, 1])
-        for (let k = 0; k < CHAIN; k++) {
-            const m = at(side * OPEN_W * 0.36, OPEN_H / 2 + BORDER + 0.02 + k * LINK, 0);
-            // Each link turned a quarter from the last, as chain hangs.
-            if (k % 2) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
-            linkAt.push(m);
-        }
     const corners = [
         [-1, -1],
         [1, -1],
@@ -121,7 +123,7 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ map: mats.soft, color: 0xfff1dc, size: 0.035, transparent: true, opacity: 0.75, depthWrite: false }));
     dust.frustumCulled = false;
 
-    group.add(frames, gilt, backing, sealMesh, ribbons, links, light, haze, dust, smoke.mesh, motes.points, plus.points, ...pics, ...numerals);
+    group.add(backing, light, haze, dust, smoke.mesh, motes.points, plus.points, ...pics, ...numerals);
 
     // Per frame, kept from the last frame drawn: where it is (for the pointer), and how lifted it is.
     const frameM = Array.from({ length: count }, () => new THREE.Matrix4());
@@ -155,8 +157,7 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             const hl = lift[i]!;
             shown[i] = ad < SHOWN ? 1 : 0;
             if (!shown[i]) {
-                for (const mesh of [frames, gilt, backing, sealMesh, ribbons]) mesh.setMatrixAt(i, zero);
-                for (let k = 0; k < 2 * CHAIN; k++) links.setMatrixAt(i * 2 * CHAIN + k, zero);
+                for (const mesh of [backing, ...body]) mesh.setMatrixAt(i, zero);
                 pics[i]!.visible = numerals[i]!.visible = false;
                 for (let k = 0; k < 4; k++) plus.show.setX(i * 4 + k, 0);
                 continue;
@@ -175,12 +176,8 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             const k0 = 0.6 + 0.3 * f + hl * 0.05;
             frameM[i]!.compose(p, q, sc.setScalar(k0));
             const F = frameM[i]!;
-            frames.setMatrixAt(i, F);
-            gilt.setMatrixAt(i, F);
+            for (const mesh of body) mesh.setMatrixAt(i, F);
             backing.setMatrixAt(i, m.multiplyMatrices(F, backAt));
-            sealMesh.setMatrixAt(i, m.multiplyMatrices(F, sealAt));
-            ribbons.setMatrixAt(i, m.multiplyMatrices(F, ribbonAt));
-            for (let k = 0; k < 2 * CHAIN; k++) links.setMatrixAt(i * 2 * CHAIN + k, m.multiplyMatrices(F, linkAt[k]!));
             const pic = pics[i]!;
             pic.visible = true;
             pic.matrix.copy(F).multiply(m.compose(picAt, q.identity(), fit[i]!));
@@ -188,8 +185,8 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             (pic.material as THREE.MeshStandardMaterial).color.setHex(0xf6ecd8).multiplyScalar(0.62 + 0.38 * f + hl * 0.1);
             // The cold edge glow: a shimmer travelling up the gallery, a little on the front frame, full on hover.
             const idle = (Math.sin(p.y * 1.5 - time * 1.2) * 0.5 + 0.5) ** 3 * 0.25;
-            giltGlow.setX(i, idle + f * 0.15 + hl * 1.6);
-            waxGlow.setX(i, idle * 0.6 + hl * 1.4);
+            giltGlow?.setX(i, idle + f * 0.15 + hl * 1.6);
+            waxGlow?.setX(i, idle * 0.6 + hl * 1.4);
             // igloo's hover: "+" markers at the frame's corners and its number beside it.
             corners.forEach(([cx, cy], k) => {
                 v.set(cx! * (OPEN_W / 2 + BORDER + 0.06), cy! * (OPEN_H / 2 + BORDER + 0.06), 0.06).applyMatrix4(F);
@@ -201,12 +198,13 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             nm.material.opacity = hl * 0.9;
             nm.position.copy(v.set(-OPEN_W / 2 - BORDER, OPEN_H / 2 + BORDER + 0.16, 0.06).applyMatrix4(F));
         }
-        for (const mesh of [frames, gilt, backing, sealMesh, ribbons, links]) mesh.instanceMatrix.needsUpdate = true;
-        giltGlow.needsUpdate = waxGlow.needsUpdate = true;
+        for (const mesh of [backing, ...body]) mesh.instanceMatrix.needsUpdate = true;
+        if (giltGlow) giltGlow.needsUpdate = true;
+        if (waxGlow) waxGlow.needsUpdate = true;
         plus.pos.needsUpdate = plus.show.needsUpdate = true;
 
         // Motes rise from the front frame's seal.
-        motes.uniforms.uOrigin.value.setFromMatrixPosition(m.multiplyMatrices(frameM[front]!, sealAt));
+        motes.uniforms.uOrigin.value.copy(SEAL_AT).applyMatrix4(frameM[front]!);
         motes.uniforms.uStrength.value = best * 0.55;
         motes.uniforms.uTime.value = time;
         light.intensity = 2 + best * 1.5;

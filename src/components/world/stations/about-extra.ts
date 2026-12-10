@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 /*
  * The henge's shaders, after igloo.inc's end scene (re-written, not copied): the engraved disc of travelling noise
- * rings with triangle etching, the ribbon of smoke, motes drawn as little lit spheres, and the stones' glowing seams.
+ * rings with triangle etching, the ribbon of smoke and the motes drawn as little lit spheres.
  * Each takes shared uniforms (time, scroll) that the station sets once a frame; nothing here allocates per frame.
  */
 
@@ -155,35 +155,4 @@ export function litPoints(count: number) {
         scale.value = buf.y / (2 * Math.tan((fov * Math.PI) / 360));
     };
     return { points, pos, size, life, geo };
-}
-
-/**
- * The stones' material: the shared stone, with igloo's block glow added. Seams along every block's edges glow
- * blue-white, a faint pulse runs up them on its own, much brighter while `focus` (the stone's moment) is high, and a
- * block lifted by the pointer (its instance colour pushed above 1 by assemble) glows through.
- */
-export function seamMaterial(base: THREE.MeshStandardMaterial, time: Uniform<number>, focus: Uniform<number>) {
-    const mat = base.clone();
-    mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uTime = time;
-        shader.uniforms.uFocus = focus;
-        shader.vertexShader = "varying vec3 vBox;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvBox = position;");
-        shader.fragmentShader =
-            "uniform float uTime;\nuniform float uFocus;\nvarying vec3 vBox;\n" +
-            shader.fragmentShader.replace(
-                "#include <emissivemap_fragment>",
-                /* glsl */ `#include <emissivemap_fragment>
-                vec3 ab = abs(vBox);
-                float hi = max(ab.x, max(ab.y, ab.z));
-                float lo = min(ab.x, min(ab.y, ab.z));
-                float seam = smoothstep(0.36, 0.49, ab.x + ab.y + ab.z - hi - lo); // near an edge: two coords at the side
-                float lifted = 0.0;
-                #ifdef USE_COLOR
-                    lifted = smoothstep(1.25, 2.2, max(vColor.r, max(vColor.g, vColor.b)));
-                #endif
-                float pulse = 0.5 + 0.5 * sin(vBox.y * 4.0 - uTime * 2.0);
-                totalEmissiveRadiance += ${GLOW} * (seam * (0.12 * pulse + 1.3 * uFocus) + lifted * (0.3 + seam * 1.4));`,
-            );
-    };
-    return mat;
 }
