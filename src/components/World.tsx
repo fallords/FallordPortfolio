@@ -47,9 +47,9 @@ function stationOf(el: HTMLElement, mats: Mats, phone: boolean): Built {
     const seed = Number(el.dataset.seed) || 1;
     if (kind === "castle") return castle(mats, phone);
     if (kind === "relic") return relic(mats, seed, phone);
-    if (kind === "banners") return banners(mats, n);
-    if (kind === "runes") return circle(mats, Math.max(5, Math.min(9, n + 2)));
-    if (kind === "seals") return seals(mats, n, el);
+    if (kind === "banners") return banners(mats, n, phone);
+    if (kind === "runes") return circle(mats, phone);
+    if (kind === "seals") return seals(mats, n, el, phone);
     if (kind === "tome") return tome(mats, seed);
     if (kind === "motes") return motes(mats, phone);
     return emblem(mats);
@@ -257,13 +257,48 @@ export default function World() {
             scene.add(st.group);
             return { el, ...st, k, x: 0, base: 1, since: -1, hover: 0, home: new THREE.Vector3() };
         });
+        // The stations' own lamps are never drawn with: a few lamps that are always in the scene stand in for those in
+        // view. Were the number of lamps to change from view to view, every material would be compiled anew each time,
+        // and the picture would stop for seconds.
+        const lamps: THREE.PointLight[] = [];
+        stations.forEach((st) =>
+            st.group.traverse((o) => {
+                if (!(o instanceof THREE.PointLight)) return;
+                o.layers.set(31);
+                lamps.push(o);
+            }),
+        );
+        const pool = Array.from({ length: phone ? 3 : 4 }, () => new THREE.PointLight(0xffffff, 0, 1, 2));
+        scene.add(...pool);
+        const lampAt = new THREE.Vector3();
+        /** The lamps for the view about to be drawn: those of the stations now visible, the nearest first. */
+        const lightUp = (cam: THREE.Camera) => {
+            const on = lamps.filter((l) => {
+                let o: THREE.Object3D | null = l;
+                while (o?.visible) o = o.parent;
+                return !o && l.intensity > 0;
+            });
+            on.forEach((l) => {
+                l.updateWorldMatrix(true, false);
+                l.userData.far = lampAt.setFromMatrixPosition(l.matrixWorld).distanceToSquared(cam.position);
+            });
+            on.sort((a, b) => a.userData.far - b.userData.far);
+            pool.forEach((p, i) => {
+                const l = on[i];
+                p.intensity = l ? l.intensity : 0;
+                if (!l) return;
+                p.color.copy(l.color);
+                p.distance = l.distance;
+                p.position.setFromMatrixPosition(l.matrixWorld);
+            });
+        };
         const length = N * GAP;
-        const land = moor(phone, windMap);
+        const land = moor(phone, windMap, mats);
         scene.add(land);
         const sky = skyDome();
         scene.add(sky);
         // Past the keep the sky and the moor give way to igloo's void: drifting mist and twinkling dots.
-        const voidBg = voidBackground(windMap);
+        const voidBg = voidBackground();
         voidBg.group.visible = false;
         scene.add(voidBg.group);
         /** The keep's sky and ground, or the void, for whichever station is being drawn. */
@@ -287,7 +322,7 @@ export default function World() {
         }
 
         // From the banners on to the first tome the camera flies, one curve from each station to the next, instead of
-        // cutting (see flyOver): from the banners over the gap to the stone circle through broken rock, and from the
+        // cutting (see flyOver): from the banners over the gap to the stone circle through thin mist, and from the
         // archive on to the writing and from one paper to the next through loose leaves of parchment, so each move is
         // felt as travel.
         type Glide = { k: number; way: ReturnType<typeof drift>; placed: boolean; banners: boolean };
@@ -295,7 +330,7 @@ export default function World() {
         blocks.forEach((b, i) => {
             const pair = `${b.dataset.world}>${blocks[i + 1]?.dataset.world}`;
             if (pair !== "banners>runes" && pair !== "seals>tome" && pair !== "tome>tome") return;
-            const way = drift(mats, phone, pair === "banners>runes" ? "rock" : "page");
+            const way = drift(mats, phone, pair !== "banners>runes");
             scene.add(way.group);
             glides.push({ k: i, way, placed: false, banners: pair === "banners>runes" });
         });
@@ -340,7 +375,7 @@ export default function World() {
                 if (cut && cut.progress > 0 && cut.progress < 1 && next !== from) {
                     stations[from]!.group.visible = !which;
                     stations[next]!.group.visible = !!which;
-                    // Cutting to the banners, the circle and the rock beyond them are already there in the new view.
+                    // Cutting to the banners, the circle and the mist beyond them are already there in the new view.
                     const coming = glideOf(next);
                     if (coming) {
                         stations[next + 1]!.group.visible = !!which;
@@ -355,11 +390,39 @@ export default function World() {
                 setVoid((which ? next : from) > 0);
                 sky.position.copy(which ? camB.position : camera.position);
                 sky.updateMatrixWorld();
+                lightUp(which ? camB : camera);
             });
             composer.addPass(cut);
             composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.7, 0.92));
             composer.addPass(new OutputPass());
         }
+
+        // Everything made ready while the reader is still at the top: each station's materials compiled and its pictures
+        // sent to the card, a little at a time, so none of it happens the moment the station first comes into view. Run
+        // again whenever models or pictures have finished loading; what is ready already costs next to nothing.
+        let warming = 0;
+        const warm = async () => {
+            const run = ++warming;
+            for (const st of stations) {
+                // Compiled for what it will be drawn into: the post passes' buffer, or a phone's screen itself.
+                renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
+                const ready = renderer.compileAsync(st.group, camera, scene);
+                renderer.setRenderTarget(null);
+                await ready;
+                const maps = new Set<THREE.Texture>();
+                st.group.traverse((o) => {
+                    const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+                    if (m) for (const v of Object.values(m)) if (v instanceof THREE.Texture && v.image) maps.add(v);
+                });
+                for (const t of maps) {
+                    if (run !== warming) return;
+                    renderer.initTexture(t);
+                    await new Promise((r) => setTimeout(r, 16));
+                }
+                if (run !== warming) return;
+            }
+        };
+        THREE.DefaultLoadingManager.onLoad = () => void warm();
 
         let w = 0;
         let h = 0;
@@ -694,7 +757,8 @@ export default function World() {
         let last = 0;
         let time = 0;
         // Quality that follows the machine: every second the frame rate is read, and below 45 frames a second the
-        // shadows get coarser, then the resolution steps down to 1:1 (never lower), and last the shadows go.
+        // shadows get coarser, then the resolution steps down to 1:1 (never lower). The shadows stay: to switch them off would
+        // compile every material anew.
         let frames = 0;
         let since = performance.now() + 4000; // not during the opening, when everything is being built
         const adapt = (now: number) => {
@@ -715,12 +779,6 @@ export default function World() {
                 renderer.setPixelRatio(dpr);
                 composer?.setPixelRatio(dpr);
                 measure();
-            } else if (renderer.shadowMap.enabled) {
-                renderer.shadowMap.enabled = false;
-                scene.traverse((o) => {
-                    const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-                    if (m) m.needsUpdate = true;
-                });
             }
         };
         const loop = (now: number) => {
@@ -881,7 +939,7 @@ export default function World() {
             };
             /**
              * From one station to the next, one camera on one curve instead of the cut, `u` 0..1 along it. From the
-             * banners: up and round past the banners' crown, high over the gap through the hanging rock, then banking
+             * banners: up and round past the banners' crown, high over the gap, then banking
              * down onto the circle. Every other flight: the crane move of arcWay, the eyes handing over steadily from
              * the piece left behind to the next one. Either way it settles into the next station's own view.
              */
@@ -956,7 +1014,7 @@ export default function World() {
             const gliding = !!flightOn && next === from + 1;
             root.toggleAttribute("data-flight", (flying || gliding) && tp > 0.06 && tp < 0.93);
             sunFor = -1;
-            // The rock hangs in view the whole time at the banners and at the circle, so it neither pops in when the flight
+            // The mist hangs in view the whole time at the banners and at the circle, so it neither pops in when the flight
             // starts nor vanishes once there; it leaves only with the circle's own view, in the cut to the next station.
             // Leaves along a flight that starts from the end of another one are there from that first flight on.
             for (const gl of glides) {
@@ -1045,7 +1103,8 @@ export default function World() {
             (land.userData.wind as THREE.IUniform).value = time;
             // The ground comes in from under the keep once the keep has formed.
             const keepT = stations[0] && stations[0].since >= 0 ? (moving ? time - stations[0].since : 99) : 0;
-            (land.userData.reveal as THREE.IUniform).value = keepT < 3.0 ? 0 : keepT > 6.0 ? 999 : ((keepT - 3.0) / 3.0) * 40;
+            (land.userData.reveal as THREE.IUniform).value = keepT < 3.0 ? 0 : keepT > 8.0 ? 999 : keepT < 6.0 ? ((keepT - 3.0) / 3.0) * 40 : 40 + (keepT - 6.0) * 22;
+            if (land.visible) land.userData.tick(time, keepT);
 
             ray.setFromCamera(ndc, cut && cut.progress >= 0.5 ? camB : camera);
             const over = !drag && act !== 0 && movedAt > 0 && overPiece();
@@ -1179,7 +1238,10 @@ export default function World() {
             }
 
             if (composer) composer.render();
-            else renderer.render(scene, camera);
+            else {
+                lightUp(camera);
+                renderer.render(scene, camera);
+            }
         };
         frame = requestAnimationFrame(loop);
         // The intro waits for the hero's picture: the keep is in it from the first frame.
@@ -1187,6 +1249,8 @@ export default function World() {
 
         return () => {
             cancelAnimationFrame(frame);
+            warming++;
+            THREE.DefaultLoadingManager.onLoad = () => {};
             window.removeEventListener("resize", measure);
             window.removeEventListener("hashchange", onHash);
             window.removeEventListener("wheel", onWheel);

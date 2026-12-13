@@ -1,33 +1,48 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, hash, smooth, clamp01, Mats, Built, glowSprite } from "../kit";
+import { FLOOR, hash, smooth, clamp01, Mats, Built } from "../kit";
+import { course, gapLight, hewnMaterial } from "../masonry";
 import {
-    OPEN_W, OPEN_H, BORDER, parseList, withGlow, imageMaterial, nameCard,
-    smokeRibbons, sealMotes, plusMarkers, numeral,
+    OPEN_W, OPEN_H, BORDER, parseList, withGlow, imageMaterial, nameCard, plusMarkers, numeral,
 } from "./certs-extra";
 
 /*
- * The gallery of certificates. Each certificate hangs in the mist in a moulded oak frame with mitred corners and a gilt
- * slip, on two forged chains from screw eyes, a pendant wax seal on ribbons below its lower corner; the picture itself
- * sits inside, a little parchment-tinted and darkened toward its edges. The frame set is modelled in Blender
- * (public/certs/frame.glb), loaded once and drawn as one instance per certificate. A certificate with no picture shows a parchment card with its name. The frames hang
- * one above another: as the reader scrolls through the station they rise past one at a time, bottom to top, like
- * turning the leaves of a book; the one in front comes forward, larger and lit, the others tip back and sink into the
- * mist. Smoke ribbons drift through, motes rise from the front seal as small lit spheres. Hovering a frame lifts and
- * turns it to the reader, lights its gilt and seal blue-white, and sets igloo's "+" markers at its corners with its
- * number in roman numerals. Everything but the hover is a pure function of the scroll (s) and the clock.
+ * The certificates: a tall pillar of cut stone standing in the mist, light in its joints, each certificate in a moulded
+ * oak frame with a gilt slip on a stone of its own (the frame modelled in Blender, public/certs/frame.glb, drawn as one
+ * instance per certificate). A certificate with no picture shows a parchment card with its name. As the reader scrolls
+ * through the station the pillar rises past, a stone at a time; the stone in front comes forward out of the pillar, its
+ * frame lit, and the light behind it shows. Hovering a frame lifts it off the stone, lights its gilt blue-white, and
+ * sets igloo's "+" markers at its corners with its number in roman numerals. Everything but the hover is a pure
+ * function of the scroll (s) and the clock.
  */
 
-const GAP = 1.45; // between one frame and the next, up the gallery
-const SHOWN = 2.6; // frames further than this (in frames) from the front one are not drawn
+const GAP = 1.45; // between one frame and the next, up the pillar
+const SHOWN = [-6, 5] as const; // frames drawn, counted from the front one: more above it, where the flight onward climbs past
 const MODEL = "/certs/frame.glb";
-const SEAL_AT = new THREE.Vector3(0.52, -0.76, 0.025); // the seal's face in the model, where the motes rise from
+const SIZE = 0.87; // the frame's, in its stone
+const OUT = 0.2; // how far the front stone comes out of the pillar
+const MORE = 3; // plain courses above the first certificate
+const BELOW = 9; // and below the last, seen down to from the flight onward
 
-export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
+export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): Built {
     const group = new THREE.Group();
-    const images = parseList(el?.dataset.images);
-    const names = parseList(el?.dataset.names);
+    const images = parseList(el.dataset.images);
+    const names = parseList(el.dataset.names);
     const count = Math.max(1, Math.min(16, images.length || names.length || n));
+
+    // The pillar, turned a little from square to the reader; everything on it is placed in its space.
+    const wall = new THREE.Matrix4().makeRotationY(0.34).setPosition(phone ? 0 : -0.5, -0.4, -0.35);
+    const { geo: courseGeo, face, W, D } = course(GAP, phone);
+    const courses = count + MORE + BELOW;
+    const front = new THREE.InstancedBufferAttribute(new Float32Array(courses), 1);
+    courseGeo.setAttribute("aFront", front);
+    const stone = hewnMaterial({ front: true, fade: [7, 11] });
+    const pillar = new THREE.InstancedMesh(courseGeo, stone.mat, courses);
+    pillar.castShadow = pillar.receiveShadow = true;
+    pillar.frustumCulled = false;
+    // The light inside it, seen through the joints: as tall as is ever in view, so it can stand still.
+    const within = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 30, D - 0.14).translate(0, 8, 0), gapLight());
+    within.applyMatrix4(wall);
 
     // The parchment behind the picture, showing round it when the picture's shape is not the frame's.
     const backing = new THREE.InstancedMesh(new THREE.PlaneGeometry(OPEN_W, OPEN_H), new THREE.MeshStandardMaterial({ color: 0xe6d8b8, roughness: 0.9, bumpMap: mats.cloth, bumpScale: 0.5 }), count);
@@ -38,15 +53,14 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     // arrives (or if it never does) the pictures hang bare on their parchment, which still reads.
     const body: THREE.InstancedMesh[] = [];
     let giltGlow: THREE.InstancedBufferAttribute | null = null;
-    let waxGlow: THREE.InstancedBufferAttribute | null = null;
     new GLTFLoader().load(
         MODEL,
         (gltf) => {
             gltf.scene.traverse((o) => {
-                if (!(o instanceof THREE.Mesh)) return;
+                // The model's chains, seal and ribbons are from when the frames hung free.
+                if (!(o instanceof THREE.Mesh) || (o.name !== "slip" && o.name !== "frame")) return;
                 const mat = o.material as THREE.MeshStandardMaterial;
                 if (o.name === "slip") giltGlow = withGlow(mat, o.geometry, count);
-                if (o.name === "seal") waxGlow = withGlow(mat, o.geometry, count);
                 const mesh = new THREE.InstancedMesh(o.geometry, mat, count);
                 mesh.castShadow = true;
                 mesh.frustumCulled = false;
@@ -103,17 +117,13 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
         [-1, 1],
     ];
 
-    const motes = sealMotes(110);
-    const smoke = smokeRibbons();
     const plus = plusMarkers(count * 4);
     const numerals = Array.from({ length: count }, (_, i) => numeral(i));
-    // The front frame's light, warm white; and igloo's cold accent, a pale blue haze behind (a sprite, not a light).
+    // The front frame's light, warm white.
     const light = new THREE.PointLight(0xfff0dc, 3, 6, 2);
     light.position.set(0.7, 0.1, 2.2);
-    const haze = glowSprite(mats, 0xcfe0ff, 3.6, 0.16);
-    haze.position.set(0.3, -0.3, -1.2);
 
-    // Dust drifting up slowly through the gallery, wrapping round.
+    // Dust drifting up slowly past the pillar, wrapping round.
     const DUST = 90;
     const dustBase = new Float32Array(DUST * 4);
     for (let i = 0; i < DUST; i++) dustBase.set([(hash(i, 81) - 0.5) * 3.6, hash(i, 82), (hash(i, 83) - 0.5) * 2.4, 0.5 + hash(i, 84)], i * 4);
@@ -123,7 +133,7 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ map: mats.soft, color: 0xfff1dc, size: 0.035, transparent: true, opacity: 0.75, depthWrite: false }));
     dust.frustumCulled = false;
 
-    group.add(backing, light, haze, dust, smoke.mesh, motes.points, plus.points, ...pics, ...numerals);
+    group.add(pillar, within, backing, light, dust, plus.points, ...pics, ...numerals);
 
     // Per frame, kept from the last frame drawn: where it is (for the pointer), and how lifted it is.
     const frameM = Array.from({ length: count }, () => new THREE.Matrix4());
@@ -135,7 +145,6 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3();
     const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
     const sc = new THREE.Vector3();
     const v = new THREE.Vector3();
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -148,14 +157,20 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
     const layout = (time: number) => {
         // Which frame is in front: 0 at the station's start, the last at its end.
         const c = s * (count - 1);
-        let front = 0;
         let best = 0;
+        for (let k = 0; k < courses; k++) {
+            const d = k - MORE - c;
+            front.setX(k, k >= MORE && k < MORE + count ? (1 - smooth(clamp01(Math.abs(d)))) * OUT : 0);
+            pillar.setMatrixAt(k, m.makeTranslation(0, -d * GAP, 0).premultiply(wall));
+        }
+        pillar.instanceMatrix.needsUpdate = front.needsUpdate = true;
+        stone.uniforms.uTime.value = time;
         for (let i = 0; i < count; i++) {
             const d = i - c; // above the front one < 0 < below it
             const ad = Math.abs(d);
             lift[i]! += ((i === hovered ? 1 : 0) - lift[i]!) * 0.14;
             const hl = lift[i]!;
-            shown[i] = ad < SHOWN ? 1 : 0;
+            shown[i] = d > SHOWN[0] && d < SHOWN[1] ? 1 : 0;
             if (!shown[i]) {
                 for (const mesh of [backing, ...body]) mesh.setMatrixAt(i, zero);
                 pics[i]!.visible = numerals[i]!.visible = false;
@@ -164,18 +179,12 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             }
             if (!requested[i]) load(i);
             const f = 1 - smooth(clamp01(ad)); // 1 for the frame in front
-            if (f > best) {
-                best = f;
-                front = i;
-            }
-            // Rising past like a leaf turned up: the ones gone by tip back at the top, the ones to come tip forward,
-            // both sink back into the mist; the front one comes forward. Each sways a little on its chains.
-            p.set(0.35 + Math.sin(i * 2.3) * 0.12 * (1 - f), -0.45 - d * GAP + hl * 0.08, 0.6 * f - Math.min(ad, 2) * 0.45 + hl * 0.3);
-            e.set(THREE.MathUtils.clamp(d * 0.4, -0.7, 0.7) * (1 - hl) + Math.sin(time * 0.5 + i) * 0.015, 0.4 - (1 - f) * 0.12 * Math.sign(d) * (1 - hl), Math.sin(time * 0.6 + i * 1.7) * 0.02 * (1 - hl));
-            q.setFromEuler(e);
-            const k0 = 0.6 + 0.3 * f + hl * 0.05;
-            frameM[i]!.compose(p, q, sc.setScalar(k0));
+            best = Math.max(best, f);
+            // Flat on its stone, and out with it; under the pointer it comes off the stone toward the reader.
+            p.set(0, -d * GAP, face + 0.035 + f * OUT + hl * 0.16);
+            frameM[i]!.compose(p, q.identity(), sc.setScalar(SIZE + hl * 0.04)).premultiply(wall);
             const F = frameM[i]!;
+            v.setFromMatrixPosition(F);
             for (const mesh of body) mesh.setMatrixAt(i, F);
             backing.setMatrixAt(i, m.multiplyMatrices(F, backAt));
             const pic = pics[i]!;
@@ -183,10 +192,9 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
             pic.matrix.copy(F).multiply(m.compose(picAt, q.identity(), fit[i]!));
             // The front picture lit; those further off dimmer, as the mist takes them.
             (pic.material as THREE.MeshStandardMaterial).color.setHex(0xf6ecd8).multiplyScalar(0.62 + 0.38 * f + hl * 0.1);
-            // The cold edge glow: a shimmer travelling up the gallery, a little on the front frame, full on hover.
-            const idle = (Math.sin(p.y * 1.5 - time * 1.2) * 0.5 + 0.5) ** 3 * 0.25;
+            // The cold edge glow: a shimmer travelling up the pillar, a little on the front frame, full on hover.
+            const idle = (Math.sin(v.y * 1.5 - time * 1.2) * 0.5 + 0.5) ** 3 * 0.25;
             giltGlow?.setX(i, idle + f * 0.15 + hl * 1.6);
-            waxGlow?.setX(i, idle * 0.6 + hl * 1.4);
             // igloo's hover: "+" markers at the frame's corners and its number beside it.
             corners.forEach(([cx, cy], k) => {
                 v.set(cx! * (OPEN_W / 2 + BORDER + 0.06), cy! * (OPEN_H / 2 + BORDER + 0.06), 0.06).applyMatrix4(F);
@@ -200,20 +208,9 @@ export function seals(mats: Mats, n: number, el?: HTMLElement): Built {
         }
         for (const mesh of [backing, ...body]) mesh.instanceMatrix.needsUpdate = true;
         if (giltGlow) giltGlow.needsUpdate = true;
-        if (waxGlow) waxGlow.needsUpdate = true;
         plus.pos.needsUpdate = plus.show.needsUpdate = true;
 
-        // Motes rise from the front frame's seal.
-        motes.uniforms.uOrigin.value.copy(SEAL_AT).applyMatrix4(frameM[front]!);
-        motes.uniforms.uStrength.value = best * 0.55;
-        motes.uniforms.uTime.value = time;
         light.intensity = 2 + best * 1.5;
-
-        // Smoke drifts down through the rising gallery, so the reader feels carried up through it.
-        smoke.uniforms.uTime.value = time;
-        smoke.uniforms.uFade.value = 0.35 + Math.sin(s * Math.PI) * 0.3;
-        smoke.mesh.position.y = -s * 1.4;
-        smoke.mesh.rotation.y = time * 0.04 + s * 0.6;
 
         for (let i = 0; i < DUST; i++) {
             const b = i * 4;

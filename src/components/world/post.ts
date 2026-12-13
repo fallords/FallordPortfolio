@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { hash } from "./kit";
 
 /*
  * The screen-space work of the stage, after igloo.inc's own (read from its shipped shaders, re-made here):
- * the change of scene between two stations (CutPass) and the void the floating stations hang in: cloudy mist and a
- * twinkling dot grid (voidBackground). Blue noise is stood in for by interleaved gradient noise, computed in the shader.
+ * the change of scene between two stations (CutPass) and the void the later stations stand in: pools of light, smoke,
+ * blurred runes and a fine grid of points (voidBackground). Blue noise is stood in for by interleaved gradient noise, computed in the shader.
  */
 
 const COMMON = /* glsl */ `
@@ -144,19 +145,66 @@ void main() {
     }
 }
 
+/** A few letters of the futhark, each a list of strokes: x, y, x, y... in letter heights from its stem's top. */
+const STEM = [0, 0, 0, 1];
+const RUNES = [
+    [STEM, [0, 0.08, 0.4, 0.3]],
+    [STEM, [0, 0.08, 0.4, 0.3], [0, 0.34, 0.4, 0.56]],
+    [STEM, [0, 0, 0.4, 0.24, 0, 0.48, 0.4, 1]],
+    [STEM, [-0.24, 0.32, 0.24, 0.62]],
+    [STEM, [0.4, 0, 0.4, 1], [0, 0.32, 0.4, 0.6]],
+    [STEM, [-0.24, 0.3, 0, 0, 0.24, 0.3]],
+];
+
+/** Lines of runes drawn stroke by stroke (no font has to be there), already out of focus: the blur is the shadow of
+ * strokes drawn off the canvas, which every browser blurs. Tiles. */
+function runeTexture() {
+    const S = 1024;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = S;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, S, S);
+    ctx.lineCap = "round";
+    ctx.strokeStyle = ctx.shadowColor = "#fff";
+    ctx.shadowOffsetX = S * 2;
+    // x, y, letter height, letters, blur
+    const lines = [
+        [70, 90, 46, 9, 9], [610, 190, 30, 12, 6], [150, 330, 28, 7, 7], [520, 420, 56, 7, 12],
+        [60, 560, 34, 11, 7], [680, 620, 38, 6, 9], [240, 760, 52, 8, 11], [590, 880, 30, 11, 6],
+    ] as const;
+    lines.forEach(([x, y, h, n, blur], l) => {
+        ctx.shadowBlur = blur;
+        ctx.lineWidth = h * 0.13;
+        for (let i = 0; i < n; i++) {
+            if (hash(i, l, 3) < 0.14) continue; // a gap between words
+            const gx = x + i * h * 0.78 - S * 2;
+            ctx.beginPath();
+            for (const stroke of RUNES[Math.floor(hash(i, l, 1) * RUNES.length)]!)
+                for (let p = 0; p < stroke.length; p += 2) ctx[p ? "lineTo" : "moveTo"](gx + stroke[p]! * h, y + stroke[p + 1]! * h);
+            ctx.stroke();
+        }
+    });
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+}
+
 /**
- * The void the stations after the keep float in, drawn in screen space behind everything (igloo's portfolio
- * background): two pale blue-greys mixed by two drifting samples of a noise, a grid of dots each twinkling on its own
- * phase. Everything moves with time and with `uProgress` (the path), at different speeds. Show `group` only while a station after the keep is being drawn.
+ * The void the stations after the keep stand in, drawn in screen space behind everything, after igloo.inc's: wide soft
+ * pools of light and shade with a paler corner up to the right, thin smoke drawn out along a slow current, lines of
+ * runes hanging far out of focus at two depths, and a fine grid of points. Everything moves with time and with
+ * `uProgress` (the path), the nearer the faster. Show `group` only while a station after the keep is being drawn.
  */
-export function voidBackground(noise: THREE.Texture) {
+export function voidBackground() {
     const uniforms = {
-        tN: { value: noise },
+        tRunes: { value: runeTexture() },
         uTime: { value: 0 },
         uProgress: { value: 0 },
         uAspect: { value: 1 },
-        uC1: { value: new THREE.Color(0x868f9d) },
-        uC2: { value: new THREE.Color(0xbcc3ce) },
+        uC1: { value: new THREE.Color(0x666d7b) },
+        uC2: { value: new THREE.Color(0xa3abba) },
+        uC3: { value: new THREE.Color(0xbcc4d1) },
     };
     const group = new THREE.Group();
 
@@ -168,33 +216,57 @@ export function voidBackground(noise: THREE.Texture) {
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
             fragmentShader: /* glsl */ `
-uniform sampler2D tN;
+uniform sampler2D tRunes;
 uniform float uTime;
 uniform float uProgress;
 uniform float uAspect;
 uniform vec3 uC1;
 uniform vec3 uC2;
+uniform vec3 uC3;
 varying vec2 vUv;
 ${COMMON}
+// Smooth to the second derivative: stretched this wide, anything less shows its cells.
+float vn(vec2 p) {
+    vec2 i = floor(p), f = p - i;
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float fb(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int k = 0; k < 3; k++) { s += a * vn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.7; a *= 0.5; }
+    return s;
+}
 void main() {
-    vec2 s = vUv;
-    s.x *= uAspect;
-    s *= 0.3;
-    float t = uTime * 0.075;
-    vec2 o1 = vec2(-t, t * 0.25) - vec2(0.0, uProgress * 0.03);
-    vec2 o2 = vec2(t, -t * 0.5) - vec2(0.0, uProgress * 0.015);
-    float pr = (texture2D(tN, s + o1).r + texture2D(tN, s * 0.5 + o2).r) * 0.5;
-    vec3 c = mix(uC1, uC2, smoothstep(0.1, 0.9, pr));
-    c *= mix(0.92, 1.05, (vUv.x + vUv.y) * 0.5);
-    // The dots scroll faster than the clouds.
-    vec2 du = s * 45.0 + vec2(0.0, -uProgress * 4.0);
-    vec2 cell = floor(du);
+    vec2 s = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
+    float t = uTime * 0.03;
+    // The pools of light and shade: wide, slow, carried up by the scroll.
+    vec2 a = s * 1.05 + vec2(t, -uProgress * 0.9);
+    float pool = vn(a + vec2(0.0, t * 0.6)) * 0.65 + vn(a * 1.9 + vec2(7.3 - t, 2.1)) * 0.35;
+    float light = smoothstep(0.22, 0.78, pool);
+    vec3 c = mix(uC1, uC2, light);
+    // The paler corner, where the light comes from.
+    float corner = smoothstep(1.25, 0.0, distance(vUv, vec2(1.04, 1.02)));
+    c = mix(c, uC3, corner * corner * (0.45 + 0.25 * light));
+    // Smoke: noise drawn out along a current that itself bends.
+    vec2 q = s * 1.3 + vec2(0.0, -uProgress * 1.3);
+    q += 0.5 * vec2(vn(q * 0.8 + t * 1.5), vn(q * 0.8 + 9.0 - t));
+    q = mat2(0.83, 0.56, -0.56, 0.83) * q;
+    float smoke = fb(vec2(q.x * 0.8 - t * 2.0, q.y * 3.4 + t));
+    smoke *= smoothstep(0.25, 0.85, vn(q * 1.1 + 4.0 + t));
+    c += vec3(0.95, 0.98, 1.05) * smoothstep(0.2, 0.8, smoke) * 0.24 * (1.0 - corner * 0.6);
+    // Runes far out of focus, at two depths, let through only here and there.
+    float veil = smoothstep(0.45, 0.75, vn(s * 2.1 + vec2(-t * 1.4, -uProgress * 1.6)));
+    float far = texture2D(tRunes, s * 0.75 + vec2(t * 0.12, -uProgress * 0.8)).r;
+    float close = texture2D(tRunes, s * 0.42 + vec2(0.37 - t * 0.2, 0.2 - uProgress * 1.25)).r;
+    c += (far * 0.07 + close * 0.1) * veil;
+    // The grid of points.
+    vec2 du = s * 14.0 + vec2(0.0, -uProgress * 12.0);
     float rr = length(fract(du) - 0.5);
     float aa = fwidth(du.x);
-    float dots = 1.0 - smoothstep(0.045 - aa, 0.045 + aa, rr);
-    float fade = 1.0 - abs(fract(h21(cell) + uTime * 0.1) - 0.5) * 2.0;
-    c += dots * fade * 0.35;
-    c += (ign(gl_FragCoord.xy) - 0.5) * 0.02;
+    float dots = 1.0 - smoothstep(0.018, 0.018 + aa * 1.2, rr);
+    c += dots * (1.0 - abs(fract(h21(floor(du)) + uTime * 0.08) - 0.5) * 2.0) * 0.17;
+    // A fine grain: over gradients this wide a screen shows steps.
+    c += (ign(gl_FragCoord.xy + fract(uTime) * 60.0) - 0.5) * 0.014;
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

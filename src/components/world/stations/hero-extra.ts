@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
 
@@ -123,32 +124,60 @@ float reachOf(vec2 c, sampler2D wind) { return length(c) + texture2D(wind, c * 0
 export type Shared = { wind: THREE.IUniform; reveal: THREE.IUniform; windMap: THREE.Texture };
 
 /**
+ * igloo's opening, for the ground and the rocks on it: the ground spreads out from the keep in square steps with a
+ * ragged front, a few squares running ahead of it on their own; nothing but the mist and the survey lines beyond it.
+ * Gives the fragment shader vGround (the world position) and gCell / behind (the square and how far the wave is past it).
+ */
+export function revealed(shader: THREE.WebGLProgramParametersWithUniforms, shared: Shared, extra = "") {
+    shader.uniforms.uWind = shared.wind;
+    shader.uniforms.tWind = { value: shared.windMap };
+    shader.uniforms.uReveal = shared.reveal;
+    shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\n#ifdef USE_INSTANCING\nvGround = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
+    shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;${extra}${CELL}`)
+        .replace(
+            "#include <clipping_planes_fragment>",
+            `#include <clipping_planes_fragment>
+vec2 gCell = cellOf(vGround.xz);
+float behind = uReveal - reachOf(gCell, tWind);
+if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > -1.6)) discard;`,
+        );
+}
+
+/** revealed(), and misted toward the same sky as the ground, so nothing on the far slopes stands out of the mist. */
+export function standing(shader: THREE.WebGLProgramParametersWithUniforms, shared: Shared) {
+    revealed(shader, shared, "\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;");
+    shader.uniforms.uSkyLow = { value: SKY_LOW };
+    shader.uniforms.uSkyHigh = { value: SKY_HIGH };
+    shader.fragmentShader = shader.fragmentShader
+        .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
+        .replace("#include <fog_fragment>", "gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround.y));");
+}
+
+/**
+ * How far a height still is from being formed, as the keep comes in from the top of its spire down (1: not there yet,
+ * 0: whole). Wants uIntro, 0..1.
+ */
+export const FORM = `
+float falloffSmooth(float x, float s, float e, float m, float p) {
+    float mm = m * sign(e - s);
+    float q = mix(s - mm, e, p);
+    return smoothstep(q + mm, q, x);
+}
+float formAt(float y) { return 1.0 - falloffSmooth(y, 2.3, ${FLOOR.toFixed(2)} - 0.35, 0.8, uIntro); }`;
+
+/**
  * The dressing of the moor round the keep, in world space: a range of mountains behind fading into the mist, and the
  * numerals of the opening. The mountains dissolve in at the end of the reveal.
  */
 export function moorDressing(phone: boolean, shared: Shared) {
     const group = new THREE.Group();
     // The mountains behind the keep: sharp crests, snow on the gentle slopes, dark rock on the steep, the mist thick
-    // at their feet and thinner at the tops, so they stand as pale shapes rather than vanishing in the fog.
-    const MW = 150;
-    const MD = 30;
-    const mgeo = new THREE.PlaneGeometry(MW, MD, phone ? 160 : 360, phone ? 24 : 48);
-    mgeo.rotateX(-Math.PI / 2);
-    const mp = mgeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < mp.count; i++) {
-        const x = mp.getX(i);
-        const z = mp.getZ(i);
-        const d = z / MD + 0.5; // 0 at the back, 1 at the front
-        const crest = 1 - Math.abs(fbm(x * 0.045, 2.3, 4, 13) * 2 - 1);
-        // A second, closer-set row of sharp peaks, so the range runs all along the horizon.
-        const peaks = (1 - Math.abs(fbm(x * 0.1 + 7, 4.1, 3, 19) * 2 - 1)) ** 2.5;
-        const body = Math.sin(Math.PI * Math.min(1, d * 1.25)) ** 0.8;
-        const detail = fbm(x * 0.25, z * 0.25, 4, 17) - 0.5;
-        // Fine gullies and spurs running down the faces, so the slopes read as eroded rock rather than smooth folds.
-        const gully = (1 - Math.abs(fbm(x * 0.6, z * 0.35, 3, 23) * 2 - 1)) ** 2 - 0.4;
-        mp.setY(i, FLOOR - 1.5 + (3 + crest * 13 + peaks * 9) * body + detail * 2.6 * body + gully * 1.4 * body);
-    }
-    mgeo.computeVertexNormals();
+    // at their feet and thinner at the tops, so they stand as pale shapes rather than vanishing in the fog. Raised and
+    // worn down by running water in Blender (mountains.glb), so ridges, gullies and fans lie as they do on real ones.
     const mountMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 1 });
     mountMat.onBeforeCompile = (shader) => {
         shader.uniforms.uReveal = shared.reveal;
@@ -167,7 +196,15 @@ export function moorDressing(phone: boolean, shared: Shared) {
             )
             .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
             .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (texture2D(tWind, vMW.xz * 0.03).r * 50.0 + 30.0 > uReveal) discard;")
-            .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(0.6, 0.85, vMUp + (texture2D(tWind, vMW.xz * 0.08).r - 0.5) * 0.3));")
+            .replace("#include <color_fragment>", `#include <color_fragment>
+// Snow lies where the slope lets it, broken up at three scales so it runs down the gullies in streaks and the rock comes
+// through on the ribs; the rock itself banded, as it beds.
+float n1 = texture2D(tWind, vMW.xz * 0.05 + vMW.y * 0.02).r - 0.5;
+float n2 = texture2D(tWind, vec2(vMW.x * 0.31 + vMW.z * 0.12, vMW.y * 0.09)).r - 0.5;
+float n3 = texture2D(tWind, vec2(vMW.x + vMW.z * 0.5, vMW.y) * 0.45).r - 0.5;
+float lies = smoothstep(0.5, 0.66, vMUp + n1 * 0.35 + n2 * 0.5 + n3 * 0.3);
+float bed = 0.8 + 0.5 * texture2D(tWind, vec2((vMW.x + vMW.z) * 0.03, vMW.y * 0.33 + n1 * 0.6)).r + n3 * 0.5;
+diffuseColor.rgb *= mix(vec3(0.17, 0.185, 0.215) * bed, vec3(1.0), lies);`)
             .replace(
                 "#include <fog_fragment>",
                 `// Snow blown off the slopes: two scrolling noises multiplied, strongest low down, on the lit snow.
@@ -180,10 +217,18 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), min(hazeAt(vFogDepth, vMW
             );
     };
     mountMat.customProgramCacheKey = () => "hero-mountains";
-    const mountains = new THREE.Mesh(mgeo, mountMat);
-    mountains.position.z = -23 - MD / 2;
+    new GLTFLoader().load(
+        phone ? "/hero/mountains-phone.glb" : "/hero/mountains.glb",
+        (gltf) => {
+            const geo = (gltf.scene.getObjectByName("mountains") as THREE.Mesh).geometry;
+            geo.computeVertexNormals();
+            group.add(new THREE.Mesh(geo, mountMat));
+        },
+        undefined,
+        () => {}, // without them the moor ends in the mist
+    );
 
-    group.add(mountains, numerals(shared));
+    group.add(numerals(shared));
     return group;
 }
 
@@ -290,7 +335,7 @@ void main() {
             // stay drifting in the sky as igloo's do.
             const tt = t - 0.9;
             uniforms.uGrow.value = 2 + 24 * (1 - (1 - clamp01(tt / 2.5)) ** 2);
-            uniforms.uOpacity.value = 0.55 * clamp01(tt / 0.4) * Math.max(0.1, 1 - clamp01((tt - 3.8) / 1.8));
+            uniforms.uOpacity.value = 0.55 * clamp01(tt / 0.4) * Math.max(0.1 * (1 - clamp01((tt - 6) / 4)), 1 - clamp01((tt - 3.8) / 1.8));
             group.visible = tt > 0;
             group.rotation.y = Math.max(0, tt) * 0.012;
         },
@@ -303,6 +348,7 @@ void main() {
  * the openings when blocks lift or part. Brightest round the pointer's heat (uHot), all of it bright while the keep
  * forms and as it parts. One draw call.
  */
+export const KEEP = { bh: 0.2, bw: 0.36, depth: 0.3, keep: 22, tower: 15, wall: 8 }; // the blocks' size and how many courses each part is high
 export function keepCore(S: number) {
     const parts: THREE.BufferGeometry[] = [];
     const wall = (a: [number, number], b: [number, number], y0: number, y1: number) => {
@@ -318,7 +364,7 @@ export function keepCore(S: number) {
         [K, K],
         [-K, K],
     ];
-    keep.forEach((a, i) => wall(a, keep[(i + 1) % 4]!, 0, 10 * 0.36));
+    keep.forEach((a, i) => wall(a, keep[(i + 1) % 4]!, 0, KEEP.keep * KEEP.bh));
     const T = 2.1;
     const corners: [number, number][] = [
         [-T, -T],
@@ -327,8 +373,8 @@ export function keepCore(S: number) {
         [-T, T],
     ];
     corners.forEach(([x, z]) => {
-        const g = new THREE.CylinderGeometry(0.6 * S, 0.6 * S, 7 * 0.36 * S, 14, 1, true);
-        g.translate(x * S, FLOOR + 3.5 * 0.36 * S, z * S);
+        const g = new THREE.CylinderGeometry(0.6 * S, 0.6 * S, KEEP.tower * KEEP.bh * S, 20, 1, true);
+        g.translate(x * S, FLOOR + (KEEP.tower / 2) * KEEP.bh * S, z * S);
         parts.push(g);
     });
     corners.forEach((a, i) => {
@@ -337,12 +383,12 @@ export function keepCore(S: number) {
         const dz = Math.sign(b[1] - a[1]) * 0.6;
         const a2: [number, number] = [a[0] + dx, a[1] + dz];
         const b2: [number, number] = [b[0] - dx, b[1] - dz];
-        const top = 4 * 0.36;
+        const top = KEEP.wall * KEEP.bh;
         if (i !== 2) return wall(a2, b2, 0, top);
         // The front wall, round its gate: the sheet stops either side of it and closes over it.
-        wall(a2, [0.5, a2[1]], 0, top);
-        wall([-0.5, a2[1]], b2, 0, top);
-        wall([0.5, a2[1]], [-0.5, a2[1]], 0.8, top);
+        wall(a2, [0.42, a2[1]], 0, top);
+        wall([-0.42, a2[1]], b2, 0, top);
+        wall([0.42, a2[1]], [-0.42, a2[1]], 1.0, top);
     });
     const geo = mergeGeometries(parts.map((g) => g.toNonIndexed().deleteAttribute("uv").deleteAttribute("normal")))!;
     const uniforms = { uHot: { value: new THREE.Vector3() }, uHeat: { value: 0 }, uBase: { value: 0 }, uFront: { value: 9 } };
@@ -368,8 +414,8 @@ void main() {
     // Round the pointer only a little light, close in: the joints glow, the picture does not wash out.
     float near = uHeat * 0.55 * (1.0 - smoothstep(0.1, 0.65, distance(vP, uHot)));
     float k = clamp(uBase + near, 0.0, 1.0);
-    // A dim cool grey when quiet (the joints barely show), white and over-bright when hot.
-    gl_FragColor = vec4(mix(vec3(0.42, 0.46, 0.52), vec3(1.45, 1.52, 1.62), k), 1.0);
+    // Near black when quiet, so the joints read as deep shadow; white and over-bright when hot.
+    gl_FragColor = vec4(mix(vec3(0.035, 0.04, 0.05), vec3(1.45, 1.52, 1.62), k), 1.0);
 }`,
         }),
     );
@@ -581,19 +627,14 @@ varying vec3 vKN;
 varying vec3 vBox;
 varying vec3 vLN;
 varying float vTone;
-${TRI}
-float falloffSmooth(float x, float s, float e, float m, float p) {
-    float mm = m * sign(e - s);
-    float q = mix(s - mm, e, p);
-    return smoothstep(q + mm, q, x);
-}`,
+${TRI}${FORM}`,
             )
             .replace(
                 "#include <clipping_planes_fragment>",
                 `#include <clipping_planes_fragment>
 // Forming top-down: below the front the stone is not there yet; along it, the blocks' faces light over the triangles.
 float tri = triLines(vec2(vKeep.x + vKeep.z, vKeep.y) * 4.0);
-float form = 1.0 - falloffSmooth(vKeep.y, 0.75, ${F} - 0.35, 0.8, uIntro);
+float form = formAt(vKeep.y);
 if (form > 0.9999) discard;
 form += clamp(form * tri * 13.0, 0.0, 1.0);`,
             )
@@ -740,45 +781,43 @@ void main() {
 }
 
 /**
- * Life on the keep: a thin smoke from the keep's middle carried off by the wind, coming up once the stone has set.
+ * Smoke from hearths, [x, y, z, size] each: soft puffs rising and leaning off downwind, in one draw call. tick(now, up,
+ * spin): `up` 0..1 is how far the fires have got going; `spin` is the group's turn about its axis, undone here so the
+ * smoke follows the world's wind.
  */
-export function keepLife(mats: Mats) {
-    const group = new THREE.Group();
-    // Smoke: a few soft puffs rising from the keep's hearth and leaning off downwind.
-    const PUFFS = 18;
-    const smokePos = new Float32Array(PUFFS * 3);
-    const smokeCol = new Float32Array(PUFFS * 4);
-    const smokeGeo = new THREE.BufferGeometry();
-    smokeGeo.setAttribute("position", new THREE.BufferAttribute(smokePos, 3));
-    smokeGeo.setAttribute("color", new THREE.BufferAttribute(smokeCol, 4));
+export function smokeFrom(mats: Mats, hearths: number[][], puffs = 18) {
+    const n = hearths.length * puffs;
+    const pos = new Float32Array(n * 3);
+    const col = new Float32Array(n * 4);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 4));
     const smoke = new THREE.Points(
-        smokeGeo,
-        new THREE.PointsMaterial({ map: mats.soft, size: 0.9, sizeAttenuation: true, vertexColors: true, transparent: true, depthWrite: false }),
+        geo,
+        new THREE.PointsMaterial({ map: mats.soft, size: 0.9 * hearths[0]![3]!, sizeAttenuation: true, vertexColors: true, transparent: true, depthWrite: false }),
     );
     smoke.frustumCulled = false;
-
-    group.add(smoke);
     return {
-        group,
-        /** spin: the keep's turn about its axis, undone here so the smoke follows the world's wind. */
-        tick: (now: number, t: number, spin: number) => {
-            const up = clamp01((t - 4.8) / 0.9);
+        points: smoke,
+        tick: (now: number, up: number, spin = 0) => {
             const life = 1 - (1 - up) ** 3;
-            group.visible = life > 0.001;
-            if (!group.visible) return;
-            // The wind's way in the keep's own turned space.
+            smoke.visible = life > 0.001;
+            if (!smoke.visible) return;
             const wx = WIND.x * Math.cos(spin) + WIND.y * Math.sin(spin);
             const wz = -WIND.x * Math.sin(spin) + WIND.y * Math.cos(spin);
-            for (let i = 0; i < PUFFS; i++) {
-                const age = (now * 0.12 + i / PUFFS) % 1;
-                const lean = age ** 1.5 * 2.2;
-                smokePos[i * 3] = wx * lean + Math.sin(now * 0.7 + i * 2.1) * 0.08 * age;
-                smokePos[i * 3 + 1] = FLOOR + 2.0 + age * 2.4;
-                smokePos[i * 3 + 2] = wz * lean + Math.cos(now * 0.6 + i * 1.7) * 0.08 * age;
-                smokeCol.set([0.62, 0.65, 0.7, Math.sin(Math.PI * age) * 0.32 * life], i * 4);
-            }
-            smokeGeo.attributes.position!.needsUpdate = true;
-            smokeGeo.attributes.color!.needsUpdate = true;
+            hearths.forEach(([x, y, z, size], h) => {
+                for (let j = 0; j < puffs; j++) {
+                    const i = h * puffs + j;
+                    const age = (now * 0.12 + j / puffs + h * 0.37) % 1;
+                    const lean = age ** 1.5 * 2.2;
+                    pos[i * 3] = x! + size! * (wx * lean + Math.sin(now * 0.7 + i * 2.1) * 0.08 * age);
+                    pos[i * 3 + 1] = y! + size! * age * 2.4;
+                    pos[i * 3 + 2] = z! + size! * (wz * lean + Math.cos(now * 0.6 + i * 1.7) * 0.08 * age);
+                    col.set([0.62, 0.65, 0.7, Math.sin(Math.PI * age) * 0.32 * life], i * 4);
+                }
+            });
+            geo.attributes.position!.needsUpdate = true;
+            geo.attributes.color!.needsUpdate = true;
         },
     };
 }

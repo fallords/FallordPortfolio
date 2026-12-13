@@ -1,105 +1,13 @@
 import * as THREE from "three";
 
 /*
- * The henge's shaders, after igloo.inc's end scene (re-written, not copied): the engraved disc of travelling noise
- * rings with triangle etching, the ribbon of smoke and the motes drawn as little lit spheres.
- * Each takes shared uniforms (time, scroll) that the station sets once a frame; nothing here allocates per frame.
+ * The stone circle's motes, drawn as little lit spheres after igloo.inc's end scene (re-written, not copied).
  */
 
 export type Uniform<T> = { value: T };
 
 /** Colour of igloo's electric glow: a cold blue-white. */
 const GLOW = "vec3(0.7, 0.8, 1.0)";
-
-/**
- * The floor the stones stand on: a disc engraved with bands where a noise field forms rings travelling outward,
- * fine triangle lines etched inside the bands, fading toward the rim. `scroll` pushes the rings outward too.
- */
-export function engravedDisc(radius: number, noise: THREE.Texture, time: Uniform<number>, scroll: Uniform<number>) {
-    const geo = new THREE.CircleGeometry(radius, 96);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.ShaderMaterial({
-        uniforms: { uTime: time, uScroll: scroll, uNoise: { value: noise }, uOpacity: { value: 1 } },
-        transparent: true,
-        depthWrite: false,
-        vertexShader: /* glsl */ `
-            varying vec2 vUv;
-            void main() {
-                vUv = uv;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }`,
-        fragmentShader: /* glsl */ `
-            uniform float uTime, uScroll, uOpacity;
-            uniform sampler2D uNoise;
-            varying vec2 vUv;
-            // Thin lines of an equilateral triangle grid: three families of parallel lines, kept a pixel wide.
-            float triangles(vec2 p) {
-                float a = p.y;
-                float b = dot(p, vec2(0.8660254, 0.5));
-                float c = dot(p, vec2(0.8660254, -0.5));
-                vec3 d = abs(fract(vec3(a, b, c) + 0.5) - 0.5) / fwidth(vec3(a, b, c));
-                return 1.0 - clamp(min(d.x, min(d.y, d.z)), 0.0, 1.0);
-            }
-            void main() {
-                float y = length(vUv - 0.5) * 2.0;
-                float t = uTime * 0.02;
-                float n = texture2D(uNoise, vUv * 0.25 + vec2(t, -t)).r * texture2D(uNoise, vUv * 0.8 - vec2(t * 0.7, t * 0.4)).r;
-                // Rings of noise travelling outward with time, and with the scroll.
-                float band = sin(n * 13.0 + uTime + uScroll * 8.0 - y * 10.0) * 0.5 + 0.5;
-                float mask = smoothstep(0.17, 0.23, band) * (1.0 - band * 0.75);
-                float tri = triangles(vUv * 30.0 + n * 0.6);
-                float alpha = tri * mask * 1.1 + pow(mask, 5.0) * 0.5 + smoothstep(0.55, 0.9, y) * 0.12;
-                alpha *= 1.0 - smoothstep(0.78, 1.0, y);       // fades toward the rim
-                alpha *= smoothstep(0.08, 0.2, y) * 0.8 + 0.2;  // quieter under the fire
-                gl_FragColor = vec4(${GLOW} * 1.5, clamp(alpha * uOpacity, 0.0, 1.0));
-                #include <tonemapping_fragment>
-                #include <colorspace_fragment>
-            }`,
-    });
-    return new THREE.Mesh(geo, mat);
-}
-
-/**
- * A ribbon of smoke round the henge: an open band whose alpha is three octaves of scrolling noise multiplied,
- * so only where all three agree does a wisp show; soft at its top and bottom edges, waving a little.
- */
-export function smokeRing(radius: number, height: number, noise: THREE.Texture, time: Uniform<number>, scroll: Uniform<number>) {
-    const geo = new THREE.CylinderGeometry(radius, radius * 1.08, height, 72, 1, true);
-    const mat = new THREE.ShaderMaterial({
-        uniforms: { uTime: time, uScroll: scroll, uNoise: { value: noise } },
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        vertexShader: /* glsl */ `
-            uniform float uTime;
-            varying vec2 vUv;
-            void main() {
-                vUv = uv;
-                vec3 p = position;
-                p.y += sin(uv.x * 6.2831853 * 3.0 + uTime * 0.6) * 0.09;
-                p.xz *= 1.0 + sin(uv.x * 6.2831853 * 2.0 - uTime * 0.4) * 0.04;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-            }`,
-        fragmentShader: /* glsl */ `
-            uniform float uTime, uScroll;
-            uniform sampler2D uNoise;
-            varying vec2 vUv;
-            void main() {
-                // Whole repeats round the band, so the noise meets itself at the seam.
-                vec2 uv = vec2(vUv.x * 4.0, vUv.y * 0.5);
-                float t = uTime * 0.15 + uScroll * 0.8;
-                float v = texture2D(uNoise, uv * vec2(3.0, 1.0) + vec2(-t, t * 0.7)).r;
-                v *= texture2D(uNoise, uv * vec2(4.0, 1.4) + vec2(t * 0.6, -t * 0.45)).r;
-                v *= texture2D(uNoise, uv * vec2(6.0, 2.0) + vec2(-t * 0.3, -t * 0.55)).r;
-                v *= smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
-                float alpha = min(1.0, pow(v * 4.0, 3.0)) * 0.8;
-                gl_FragColor = vec4(vec3(0.85, 0.9, 1.0), alpha);
-                #include <tonemapping_fragment>
-                #include <colorspace_fragment>
-            }`,
-    });
-    return new THREE.Mesh(geo, mat);
-}
 
 /**
  * Points drawn as small lit spheres, as igloo's particle cloud: a normal from the point's own disc, lit from above,

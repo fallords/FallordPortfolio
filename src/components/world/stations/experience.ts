@@ -1,17 +1,17 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, Mats, Built, Piece, Assembly, assemble, glowSprite, hash, clamp01, smooth, towerOf, noiseTexture } from "../kit";
-import { ribbon, smokeMaterial, ashField, emblemMaterials, plusMaterial, numeralTexture, clothTexture } from "./experience-extra";
+import { FLOOR, Mats, Built, glowSprite, hash, clamp01, smooth } from "../kit";
+import { dais } from "../dais";
+import { gapLight, hewnMaterial, pier } from "../masonry";
+import { emblemMaterials, plusMaterial, numeralTexture, clothTexture } from "./experience-extra";
 
 /*
- * The experience station, presented as igloo.inc presents its items: a war-standard carousel floating in the void, a
- * crown of forged iron turning round a stone column, one banner hung from it per role (newest first). Scrolling turns the
- * crown so each role in turn swings round to the front, drops from its roll, catches a gust and writes its emblem on
- * in light; the rest pass by to the sides and behind, the front of the tilted crown low and the back high, so they
- * drift up and away as they leave, as igloo's items drift up through the frame. Smoke ribbons wind round it and ash
- * drifts through, lifted by the scroll. Everything the scroll drives is a pure function of it, so it all runs back.
+ * The experience station: a pier of large cut stones with light in its joints, standing on a round stone floor (dais.ts),
+ * and round it a crown of forged iron, one banner hung from it per role (newest first). Scrolling turns the crown so each
+ * role in turn swings round to the front, drops from its roll, catches a gust and writes its emblem on in light; the
+ * rest pass by to the sides and behind. Everything the scroll drives is a pure function of it, so it all runs back.
  *
- * Hover (igloo's rules): the column's upper blocks lift outward; the banner under the pointer billows toward the
+ * Hover (igloo's rules): the pier's upper stones part and the light between them grows; the banner under the pointer billows toward the
  * camera, its seams glow, "+" markers turn into place on its emblem with hairlines from the pointer, and its number
  * appears in roman numerals.
  */
@@ -35,7 +35,6 @@ const HANG = -0.322;
 const MODEL = "/experience/crown.glb";
 const TILT = 0.12; // the crown leans toward the camera
 const MARKS = 10; // "+" markers per emblem
-const TOP = FLOOR + 0.3 + 9 * 0.34; // top of the column
 
 /* ------------------------------------------------------------------ emblems, in metres about their centre, y up */
 
@@ -110,22 +109,6 @@ function emblem(kind: number) {
     return { xy, w: len.map((l) => l / total) };
 }
 
-/* ------------------------------------------------------------------ the column */
-
-function columnPieces(): Piece[] {
-    const out = towerOf(0, 0, 0.34, FLOOR + 0.3, 8, 0.34);
-    for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        out.push({ x: Math.cos(a) * 0.5, y: FLOOR + 0.15, z: Math.sin(a) * 0.5, w: 0.42, h: 0.3, d: 0.4, ry: -a + Math.PI / 2, shade: 0.85 });
-    }
-    // Broken blocks drifting under it in the void.
-    for (let k = 0; k < 5; k++) {
-        const sz = 0.32 - k * 0.05;
-        out.push({ x: (hash(k, 3) - 0.5) * 0.7, y: FLOOR - 0.35 - k * 0.32, z: (hash(k, 4) - 0.5) * 0.6, w: sz, h: sz * 0.8, d: sz, ry: hash(k, 5) * 3, rz: (hash(k, 6) - 0.5) * 0.8, shade: 0.8 });
-    }
-    return out;
-}
-
 /* ------------------------------------------------------------------ the station */
 
 /*
@@ -136,16 +119,21 @@ function columnPieces(): Piece[] {
 let ironwork: Promise<THREE.Group> | null = null;
 const loadSet = () => (ironwork ??= new GLTFLoader().loadAsync(MODEL).then((g) => g.scene));
 
-export function banners(mats: Mats, count: number): Built {
+export function banners(mats: Mats, count: number, phone: boolean): Built {
     const n = Math.max(1, count);
     const group = new THREE.Group();
 
-    // The column: the kit's hewn blocks (pointer lift and wireframe come with them). The pointer anywhere on it lifts
-    // the upper courses, pushed out from the axis, as only igloo's upper blocks lift.
-    const col = assemble(columnPieces(), mats.stone, 41);
-    group.add(col.mesh);
-    const lifted = new THREE.Vector3();
-    const column: Assembly = { ...col, hoverAt: (p) => col.hoverAt(p ? lifted.set(p.x, Math.max(p.y, TOP - 0.75), p.z) : null) };
+    const floor = dais(phone);
+    const { geo: pierGeo, top } = pier(phone);
+    const stone = hewnMaterial();
+    const column = new THREE.Mesh(pierGeo, stone.mat);
+    column.position.y = FLOOR;
+    column.castShadow = column.receiveShadow = true;
+    const within = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, top - 0.75, 24, 1, true), gapLight());
+    within.position.y = FLOOR + 0.1 + (top - 0.75) / 2;
+    group.add(floor.mesh, column, within);
+    const body = new THREE.Box3(new THREE.Vector3(-0.5, FLOOR, -0.5), new THREE.Vector3(0.5, FLOOR + top, 0.5));
+    let onPier = false;
 
     // The crown: the iron hoop on its spokes, leaning toward the camera, turned by the scroll.
     const crownTilt = new THREE.Group();
@@ -306,38 +294,6 @@ export function banners(mats: Mats, count: number): Built {
         out[o + 2] = z + zOff;
     };
 
-    // Smoke winding round the carousel, three bands at different heights and turns.
-    const smokeTex = noiseTexture(128, 4, 3, 77);
-    const smoke = new THREE.Group();
-    group.add(smoke);
-    const smokeMats = [0, 1, 2].map((k) => {
-        const a0 = k * 2.1;
-        const turns = 1.05 + k * 0.15;
-        const radius = (u: number) => 1.7 + 0.25 * Math.sin(u * 5 + k * 2);
-        const geo = ribbon(
-            (u, out) => {
-                const a = a0 + u * Math.PI * 2 * turns;
-                out.set(Math.sin(a) * radius(u), FLOOR + 0.3 + k * 0.5 + u * 2.4 + Math.sin(u * 7 + k) * 0.2, Math.cos(a) * radius(u) - 0.2);
-            },
-            (u, out) => {
-                const a = a0 + u * Math.PI * 2 * turns;
-                out.set(Math.sin(a) * 0.45, 1, Math.cos(a) * 0.45).normalize();
-            },
-            0.3 + k * 0.08,
-            120,
-        );
-        const m = smokeMaterial(smokeTex, Math.PI * 2 * 1.8 * turns);
-        m.uniforms.uOpacity!.value = 0.75 - k * 0.12;
-        const mesh = new THREE.Mesh(geo, m);
-        mesh.frustumCulled = false;
-        mesh.renderOrder = 4;
-        smoke.add(mesh);
-        return m;
-    });
-
-    const ash = ashField(380, { x: 2.4, y0: FLOOR - 1, y1: FLOOR + 4.2, z: 1.8, zc: 0.2 });
-    group.add(ash.points);
-
     let focus = 0;
     let rot = 0;
     let hovered = -1;
@@ -347,15 +303,12 @@ export function banners(mats: Mats, count: number): Built {
     const tmp = new Float32Array(3);
     return {
         group,
-        parts: [column],
+        parts: [],
         scrub: (s) => {
             // The focus moves along the roles; the crown turns to bring each to the front, where it drops.
             focus = s * (n - 1);
             rot = (-focus * Math.PI * 2) / n;
             crown.rotation.y = rot;
-            smoke.rotation.y = rot * 0.35;
-            for (const m of smokeMats) m.uniforms.uProgress!.value = s;
-            ash.uniforms.uProgress!.value = s;
             flags.forEach((b, i) => {
                 b.phi = Math.atan2(Math.sin((i * Math.PI * 2) / n + rot), Math.cos((i * Math.PI * 2) / n + rot));
                 b.drop = smooth(clamp01((focus - i + 1) / 0.8));
@@ -365,6 +318,7 @@ export function banners(mats: Mats, count: number): Built {
         },
         point: (ray) => {
             hovered = -1;
+            onPier = !!ray?.intersectsBox(body);
             if (!ray) return;
             raycaster.ray.copy(ray).applyMatrix4(group.matrixWorld);
             hits.length = 0;
@@ -381,8 +335,8 @@ export function banners(mats: Mats, count: number): Built {
             const dt = Math.min(0.1, Math.max(0, time - last));
             last = time;
             T = time;
-            for (const m of smokeMats) m.uniforms.uTime!.value = time;
-            ash.uniforms.uTime!.value = time;
+            floor.uniforms.uTime.value = stone.uniforms.uTime.value = time;
+            stone.uniforms.uLift.value += ((onPier ? 1 : 0) - stone.uniforms.uLift.value) * (1 - Math.exp(-dt * 4));
             flags.forEach((b, i) => {
                 // Hung from the leaning crown: low in front, high behind, so a banner rises as it leaves.
                 b.pivot.position.set(Math.sin(b.phi) * RP, YP, Math.cos(b.phi) * RP).applyEuler(crownTilt.rotation).add(crownTilt.position);

@@ -1,13 +1,10 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { hash, noiseTexture } from "../kit";
+import { hash } from "../kit";
 
 /*
- * The pieces of the gallery of certificates (certs.ts) that are shapes, shaders and canvases rather than
- * choreography (the frame, chains and seal themselves are modelled in Blender, public/certs/frame.glb): the cold edge
- * glow, the parchment card for a certificate without a picture, the smoke ribbons, the lit-sphere motes and the hover's "+"
- * markers and numerals. The techniques follow igloo.inc's (lit-sphere points, three-octave scrolling smoke, rotating
- * "+" markers, blue-white emission on lifted pieces), re-made here.
+ * The pieces of the certificates' pillar (certs.ts) that are shaders and canvases rather than choreography: the cold
+ * edge glow, the parchment card for a certificate without a picture, and the hover's "+" markers and numerals, after
+ * igloo.inc's (rotating "+" markers, blue-white emission on lifted pieces), re-made here.
  */
 
 export const OPEN_W = 1.4; // the frame's opening, landscape, as most certificates are
@@ -102,127 +99,6 @@ export function nameCard(name: string, i: number) {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     return tex;
-}
-
-/**
- * Smoke drifting through the gallery: three helical ribbons in one mesh, their alpha the product of one noise texture
- * read three times at different scales and drift (igloo's smoke), faded at the ribbon's edges and near the camera.
- */
-export function smokeRibbons() {
-    const SEG = 90;
-    const parts: THREE.BufferGeometry[] = [];
-    for (let r = 0; r < 3; r++) {
-        const pos: number[] = [];
-        const uv: number[] = [];
-        const idx: number[] = [];
-        for (let j = 0; j <= SEG; j++) {
-            const f = j / SEG;
-            const a = f * Math.PI * 2 * 1.3 + r * 2.1;
-            const rad = 1.4 + Math.sin(a * 2 + r) * 0.3;
-            const yc = -2.2 + f * 4.4 + r * 0.25;
-            const x = Math.sin(a) * rad;
-            const z = Math.cos(a) * rad - 0.3;
-            const w = 0.3 + hash(r, 5) * 0.2;
-            pos.push(x, yc - w, z, x, yc + w, z);
-            uv.push(f, 0, f, 1);
-            if (j < SEG) {
-                const b = j * 2;
-                idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-            }
-        }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-        g.setIndex(idx);
-        parts.push(g);
-    }
-    const uniforms = { tN: { value: noiseTexture(128, 4, 4, 31) }, uTime: { value: 0 }, uFade: { value: 0.5 } };
-    const mesh = new THREE.Mesh(
-        mergeGeometries(parts)!,
-        new THREE.ShaderMaterial({
-            uniforms,
-            transparent: true,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-            vertexShader: /* glsl */ `
-varying vec2 vUv;
-varying float vDepth;
-void main() {
-    vUv = uv;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vDepth = -mv.z;
-    gl_Position = projectionMatrix * mv;
-}`,
-            fragmentShader: /* glsl */ `
-uniform sampler2D tN;
-uniform float uTime;
-uniform float uFade;
-varying vec2 vUv;
-varying float vDepth;
-void main() {
-    vec2 uv = vUv * vec2(3.0, 0.5);
-    float t = uTime * 0.15;
-    float v = texture2D(tN, uv * 3.0 + vec2(-t, t * 0.7)).r;
-    v *= texture2D(tN, uv * 4.0 + vec2(t * 0.6, -t * 0.4)).r;
-    v *= texture2D(tN, uv * 6.0 + vec2(-t * 0.3, -t * 0.8)).r;
-    v *= smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.65, vUv.y);
-    v *= smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
-    v *= smoothstep(0.8, 2.5, vDepth);
-    float a = min(1.0, pow(v * 2.75, 3.0)) * uFade;
-    gl_FragColor = vec4(0.85, 0.9, 1.0, a);
-}`,
-        }),
-    );
-    mesh.frustumCulled = false;
-    return { mesh, uniforms };
-}
-
-/**
- * Motes rising from a seal: points drawn as small lit spheres (grey in shadow, white where lit, as igloo's particle
- * cloud), each on its own loop worked out in the shader, so they cost the CPU nothing.
- */
-export function sealMotes(count: number) {
-    const seed = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) seed.set([hash(i, 91), hash(i, 92), hash(i, 93), hash(i, 94)], i * 4);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 4));
-    const uniforms = { uOrigin: { value: new THREE.Vector3() }, uTime: { value: 0 }, uStrength: { value: 0 }, uSize: { value: 22 } };
-    const points = new THREE.Points(
-        g,
-        new THREE.ShaderMaterial({
-            uniforms,
-            transparent: true,
-            depthWrite: false,
-            vertexShader: /* glsl */ `
-attribute vec4 aSeed;
-uniform vec3 uOrigin;
-uniform float uTime;
-uniform float uStrength;
-uniform float uSize;
-varying float vAlpha;
-void main() {
-    float age = fract(uTime * 0.3 * (0.6 + aSeed.w) + aSeed.x);
-    vec3 p = uOrigin + vec3((aSeed.y - 0.5) * 0.6 * age + sin(uTime * 1.3 + aSeed.x * 20.0) * 0.04 * age, age * 1.2, (aSeed.z - 0.5) * 0.5 * age);
-    vAlpha = uStrength * smoothstep(0.0, 0.06, age) * (1.0 - age);
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = uSize * (0.5 + aSeed.w) * step(0.001, vAlpha) / -mv.z;
-    gl_Position = projectionMatrix * mv;
-}`,
-            fragmentShader: /* glsl */ `
-varying float vAlpha;
-void main() {
-    vec2 uv = gl_PointCoord * 2.0 - 1.0;
-    float r2 = dot(uv, uv);
-    if (r2 > 1.0) discard;
-    vec3 n = vec3(uv.x, -uv.y, sqrt(1.0 - r2));
-    float ramp = max(0.0, dot(normalize(vec3(0.4, 0.8, 0.5)), n));
-    gl_FragColor = vec4(mix(vec3(0.52, 0.56, 0.64), vec3(1.0, 0.98, 0.95), ramp), vAlpha);
-}`,
-        }),
-    );
-    points.frustumCulled = false;
-    return { points, uniforms };
 }
 
 /** Thin "+" markers that scale and rotate into place (igloo's hover markers). */

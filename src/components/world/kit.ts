@@ -107,6 +107,8 @@ export type Assembly = {
 };
 
 export const BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.14);
+/** A cheaper, sharper block, for a wall of very many small ones. */
+export const ASHLAR = new RoundedBoxGeometry(1, 1, 1, 1, 0.07);
 
 /**
  * Many hewn blocks as one instanced mesh, each a little off true and of its own shade. They come into place the
@@ -114,8 +116,8 @@ export const BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.14);
  * where they stand out of a bright outline, as igloo's blocks materialise. `burst` throws them outward from the
  * middle, turning, the way igloo's blocks part as the page moves on.
  */
-export function assemble(pieces: Piece[], mat: THREE.Material, seed: number, grow = false): Assembly {
-    const mesh = new THREE.InstancedMesh(BOX, mat, pieces.length);
+export function assemble(pieces: Piece[], mat: THREE.Material, seed: number, grow = false, block: THREE.BufferGeometry = BOX): Assembly {
+    const mesh = new THREE.InstancedMesh(block, mat, pieces.length);
     mesh.castShadow = mesh.receiveShadow = true;
     const color = new THREE.Color();
     const m = new THREE.Matrix4();
@@ -244,25 +246,26 @@ export function wallOf(a: [number, number], b: [number, number], y0: number, row
     const n = Math.max(1, Math.round(len / bw));
     const w = len / n;
     for (let r = 0; r < rows; r++) {
-        const off = r % 2 ? 0.5 : 0;
-        for (let i = 0; i < n; i++) {
-            const f = Math.min(1, (i + 0.5 + off) / n);
-            if (f > 1 - 1e-6 && off) continue;
-            out.push({ x: a[0] + (b[0] - a[0]) * f, y: y0 + bh / 2 + r * bh, z: a[1] + (b[1] - a[1]) * f, w: w * 0.96, h: bh * 0.94, d: depth, ry: -ang });
+        // Every other course starts and ends on a half block, so the wall's ends are closed.
+        const half = r % 2 === 1;
+        for (let i = 0; i < n + (half ? 1 : 0); i++) {
+            const end = half && (i === 0 || i === n);
+            const f = !half ? (i + 0.5) / n : i === 0 ? 0.25 / n : i === n ? 1 - 0.25 / n : i / n;
+            out.push({ x: a[0] + (b[0] - a[0]) * f, y: y0 + bh / 2 + r * bh, z: a[1] + (b[1] - a[1]) * f, w: w * (end ? 0.46 : 0.96), h: bh * 0.94, d: depth, ry: -ang });
         }
     }
     return out;
 }
 
 /** Merlons along the top of a wall: every other block, a course higher. */
-export function crenelsOf(a: [number, number], b: [number, number], y: number, bh = 0.36, depth = 0.42): Piece[] {
-    return wallOf(a, b, y, 1, 0.68, bh, depth).filter((_, i) => i % 2 === 0);
+export function crenelsOf(a: [number, number], b: [number, number], y: number, bh = 0.36, depth = 0.42, bw = 0.68): Piece[] {
+    return wallOf(a, b, y, 1, bw, bh, depth).filter((_, i) => i % 2 === 0);
 }
 
 /** Blocks laid in rings: a round tower of radius r. */
-export function towerOf(cx: number, cz: number, r: number, y0: number, rows: number, bh = 0.36): Piece[] {
+export function towerOf(cx: number, cz: number, r: number, y0: number, rows: number, bh = 0.36, bw = 0.62, depth = 0.4): Piece[] {
     const out: Piece[] = [];
-    const n = Math.max(7, Math.round((Math.PI * 2 * r) / 0.62));
+    const n = Math.max(7, Math.round((Math.PI * 2 * r) / bw));
     for (let row = 0; row <= rows; row++) {
         const top = row === rows;
         for (let i = 0; i < n; i++) {
@@ -274,7 +277,7 @@ export function towerOf(cx: number, cz: number, r: number, y0: number, rows: num
                 z: cz + Math.sin(a) * r,
                 w: ((Math.PI * 2 * r) / n) * 0.95,
                 h: bh * 0.94,
-                d: 0.4,
+                d: depth,
                 ry: -a + Math.PI / 2,
             });
         }

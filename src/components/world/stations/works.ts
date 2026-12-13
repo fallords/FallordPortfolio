@@ -128,7 +128,9 @@ void main() {
             .replace(
                 "#include <emissivemap_fragment>",
                 "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.78, 0.86, 1.0) * (1.0 - smoothstep(0.0, 0.15 + uR * 0.5, distance(vIce, uHit))) * min(uR * 2.5, 1.0) * 0.3;",
-            );
+            )
+            // The sun's glint, held down: let free, its bloom hides the whole crystal as a facet turns into it.
+            .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.5));");
     };
     // Where the pointer meets the faces, found against the crystal's own triangles (in the pivot's space).
     const tri = geo.attributes.position as THREE.BufferAttribute;

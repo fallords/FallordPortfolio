@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
-import { keepLife, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, Shared, CELL, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, ASHLAR, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
+import { smokeFrom, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, KEEP, revealed, standing, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+import { keepDress, settlement } from "./hero-dress";
 
 /**
  * The keep's blocks, moved here rather than by the kit, as igloo's are:
@@ -71,6 +72,12 @@ function lifting(a: Assembly, pieces: Piece[]) {
             pointing = !!r;
             if (r) ray.copy(r);
         },
+        /** Blocks next to any of these points (its windows) stay put, so none comes out over the glass. */
+        hold: (points: THREE.Vector3[]) => {
+            pos.forEach((p, i) => {
+                if (points.some((w) => w.distanceToSquared(p) < 0.17 * 0.17)) idle[i] = reach[i] = 0;
+            });
+        },
         /** idling: how much the breathing is allowed (0 during the intro). */
         tick: (time: number, idling: number) => {
             const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last));
@@ -134,6 +141,7 @@ export function castle(mats: Mats, phone = false): Built {
     const S = 0.55; // the whole castle's scale, set into its coordinates so the blocks stay true
     const P = (pieces: Piece[]) => pieces.map((b) => ({ ...b, x: b.x * S, y: FLOOR + b.y * S, z: b.z * S, w: b.w * S, h: b.h * S, d: b.d * S }));
     const pieces: Piece[] = [];
+    const { bw, bh, depth } = KEEP;
     const K = 0.9;
     const keep: [number, number][] = [
         [-K, -K],
@@ -143,7 +151,7 @@ export function castle(mats: Mats, phone = false): Built {
     ];
     keep.forEach((a, i) => {
         const b = keep[(i + 1) % 4]!;
-        pieces.push(...wallOf(a, b, 0, 10), ...crenelsOf(a, b, 10 * 0.36));
+        pieces.push(...wallOf(a, b, 0, KEEP.keep, bw, bh, depth), ...crenelsOf(a, b, KEEP.keep * bh, bh, depth, bw));
     });
     const T = 2.1;
     const corners: [number, number][] = [
@@ -152,7 +160,8 @@ export function castle(mats: Mats, phone = false): Built {
         [T, T],
         [-T, T],
     ];
-    corners.forEach(([x, z]) => pieces.push(...towerOf(x, z, 0.6, 0, 7)));
+    // Each tower with a wider battlement standing out round its head.
+    corners.forEach(([x, z]) => pieces.push(...towerOf(x, z, 0.6, 0, KEEP.tower, bh, bw, depth), ...towerOf(x, z, 0.7, (KEEP.tower - 1) * bh, 2, bh, bw, depth)));
     corners.forEach((a, i) => {
         const b = corners[(i + 1) % 4]!;
         // Stop short of the towers' walls.
@@ -161,8 +170,8 @@ export function castle(mats: Mats, phone = false): Built {
         const a2: [number, number] = [a[0] + dx, a[1] + dz];
         const b2: [number, number] = [b[0] - dx, b[1] - dz];
         const front = i === 2; // the wall facing the camera, with its gate
-        const wall = wallOf(a2, b2, 0, 4).filter((p) => !(front && Math.abs(p.x) < 0.5 && p.y < 0.8));
-        pieces.push(...wall, ...crenelsOf(a2, b2, 4 * 0.36));
+        const wall = wallOf(a2, b2, 0, KEEP.wall, bw, bh, depth).filter((p) => !(front && Math.abs(p.x) < 0.42 && p.y < 1.0));
+        pieces.push(...wall, ...crenelsOf(a2, b2, KEEP.wall * bh, bh, depth, bw));
     });
     const placed = P(pieces);
     // Its own stone, so it alone can glow white while it forms and from within when it parts.
@@ -170,7 +179,7 @@ export function castle(mats: Mats, phone = false): Built {
     mat.emissive = new THREE.Color(0xdfe8ff);
     mat.emissiveIntensity = 0;
     const look = keepStone(mat);
-    const lifted = lifting(assemble(placed, mat, 1, true), placed);
+    const lifted = lifting(assemble(placed, mat, 1, true, ASHLAR), placed);
     const stone = lifted.assembly;
     const lines = outlineOf(placed);
     const net = survey();
@@ -182,9 +191,10 @@ export function castle(mats: Mats, phone = false): Built {
     core.position.set(0, FLOOR + 1.1, 0);
     // The wind and the life about the keep once it has formed.
     const drift = spindrift(mats, phone ? 120 : 320);
-    const life = keepLife(mats);
+    const smoke = smokeFrom(mats, [[0, FLOOR + 3.1, -0.15, 1]]);
+    const dress = keepDress(mats, phone, look.uIntro, corners.map(([x, z]) => [x * S, z * S]), lifted.hold);
     const air = flakes(phone ? 700 : 2200);
-    group.add(stone.mesh, inner.mesh, piled.mesh, lines, net.group, core, drift.mesh, life.group, air.mesh);
+    group.add(stone.mesh, inner.mesh, piled.mesh, lines, net.group, core, drift.mesh, smoke.points, dress.group, air.mesh);
 
     const total = lines.geometry.attributes.position!.count;
     /** Up to `n` of the given blocks (hottest first), each at least a block and a half from the others, so their numerals do not pile up. */
@@ -214,21 +224,22 @@ export function castle(mats: Mats, phone = false): Built {
             drift.mesh.rotation.y = air.mesh.rotation.y = -spin;
             drift.tick(time, t);
             air.tick(time, t);
-            life.tick(time, t, spin);
+            smoke.tick(time, clamp01((t - 4.8) / 0.9), spin);
+            dress.tick(time, t, spin);
             piled.tick(t);
             // The stone forms top-down from 2.4s to 4.6s, over the drawn outline; its shadow comes with it.
             const form = clamp01((t - 2.4) / 2.2);
             look.uIntro.value = form < 1 ? 1 - (1 - form) ** 2 : 1;
-            // The light inside forms with the stone (keepStone's front, from 1.55 above the keep's origin down past its
-            // foot), so it is never seen ahead of the blocks.
-            inner.uniforms.uFront.value = 1.55 + (FLOOR - 1.9) * look.uIntro.value;
+            // The light inside forms with the stone (FORM's front, from over the spire down past the keep's foot), so it
+            // is never seen ahead of the blocks.
+            inner.uniforms.uFront.value = 3.1 + (FLOOR - 3.45) * look.uIntro.value;
             look.uTime.value = time;
             stone.mesh.castShadow = form >= 1;
             lifted.tick(time, clamp01((t - 6) / 2));
             // The light inside: up full as the stone forms (its seams glowing), down to a faint glow in the joints once
             // it has set, gathered round the pointer's heat, and up again as the keep parts.
             const forming = clamp01((t - 2.2) / 0.6) * (1 - clamp01((t - 4.6) / 1.6));
-            inner.uniforms.uBase.value = Math.max(0.12, forming * 0.85);
+            inner.uniforms.uBase.value = forming * 0.85;
             inner.uniforms.uHeat.value = lifted.heat();
             inner.uniforms.uHot.value.copy(lifted.hot);
             core.intensity = lifted.heat() * 0.9;
@@ -255,30 +266,6 @@ const WARP = { k: 4.5, x: { c: 1.5, s: 10.227212677666422, t0: 0.506793963997046
 const warpGLSL = (v: string, w: { c: number; s: number; t0: number }) => `(${w.t0.toFixed(6)} + asinh((${v} - ${w.c.toFixed(3)}) / ${w.s.toFixed(6)}) / ${WARP.k.toFixed(2)})`;
 
 /**
- * igloo's opening, for the ground and the rocks on it: the ground spreads out from the keep in square steps with a
- * ragged front, a few squares running ahead of it on their own; nothing but the mist and the survey lines beyond it.
- * Gives the fragment shader vGround (the world position) and gCell / behind (the square and how far the wave is past it).
- */
-function revealed(shader: THREE.WebGLProgramParametersWithUniforms, shared: Shared, extra = "") {
-    shader.uniforms.uWind = shared.wind;
-    shader.uniforms.tWind = { value: shared.windMap };
-    shader.uniforms.uReveal = shared.reveal;
-    shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
-    shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vGround;\nvarying vec3 vClip;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform float uReveal;${extra}${CELL}`)
-        .replace(
-            "#include <clipping_planes_fragment>",
-            `#include <clipping_planes_fragment>
-vec2 gCell = cellOf(vGround.xz);
-float behind = uReveal - reachOf(gCell, tWind);
-if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > -1.6)) discard;`,
-        );
-}
-
-/**
  * The moor: the keep on a low rise, level where it stands and falling away round it into wind-carved snow, boulders
  * and stones half sunk in it with drifts in their lee, a path trodden to the gate, eroded hills either side with dark
  * rock breaking through on the crests and the steep, rising into mountains behind, fading into mist. The ground and
@@ -286,7 +273,7 @@ if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > 
  * they never do, the baked snow lies on a flat sheet. `length` (the path's) and `mats` are no longer needed: the moor
  * is only drawn at the keep, and its rocks bring their own colour.
  */
-export function moor(phone: boolean, windMap: THREE.Texture) {
+export function moor(phone: boolean, windMap: THREE.Texture, mats: Mats) {
     const wind = { value: 0 };
     const reveal = { value: 0 };
     const shared = { wind, reveal, windMap };
@@ -351,7 +338,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround
     // The rocks: dark stone coloured in Blender (snow on the faces turned up, rime where the drift meets them), coming
     // in square by square with the ground.
     const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-    rockMat.onBeforeCompile = (shader) => revealed(shader, shared);
+    rockMat.onBeforeCompile = (shader) => standing(shader, shared);
     rockMat.customProgramCacheKey = () => "hero-rocks";
     new GLTFLoader().load(
         phone ? "/hero/terrain-phone.glb" : "/hero/terrain.glb",
@@ -375,5 +362,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround
     );
     // Mountains behind, and the numerals of the opening.
     land.add(moorDressing(phone, shared));
+    // The wood, the cottages and the lanterns.
+    const folk = settlement(mats, phone, shared);
+    land.userData.tick = folk.tick;
+    land.add(folk.group);
     return land;
 }
