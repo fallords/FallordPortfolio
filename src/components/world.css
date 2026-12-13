@@ -45,6 +45,12 @@ html[data-stage] .page-main {
   padding-block: 7rem;
 }
 
+/*
+ * Set as the stage from the first paint whenever the script runs, not only once the world has started (data-stage):
+ * otherwise every block jumps from the page's flow into the fixed stage a moment after load, which reads as one whole
+ * screen of layout shift (CLS 1). With no script, or if the world cannot be drawn (data-flat), they stay in the flow.
+ */
+html[data-js]:not([data-flat]) .w-block,
 html[data-stage] .w-block {
   position: fixed;
   inset: 0;
