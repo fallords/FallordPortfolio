@@ -7,7 +7,7 @@
 .w-text .contact-ways a,
 html[data-stage] .w-text .contact-ways a {
   display: grid;
-  grid-template-columns: 6rem 1fr auto;
+  grid-template-columns: 5rem 1fr auto;
   align-items: center;
   justify-content: stretch;
   min-height: 3.25rem;
@@ -22,7 +22,7 @@ html[data-stage] .w-text .contact-ways a {
 .contact-at {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 1.125rem;
+  font-size: 0.875rem;
 }
 
 .contact-ways a:is(:hover, :focus-visible) {

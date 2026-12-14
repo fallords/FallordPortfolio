@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /**
  * The one look every screen outside the world shares (the intro, the wait between pages, the error pages and the
  * 404): the world's mist drifting over its field of dots, a HUD bracket in each corner, a small engraved label, the
- * title in carved capitals, and under it the ringed stone floor the world's pieces stand on. Server-safe, so the error and 404 pages can use it as they are.
+ * title in plain type, and under it the ringed stone floor the world's pieces stand on. Server-safe, so the error and 404 pages can use it as they are.
  */
 export default function Veil({
     label,

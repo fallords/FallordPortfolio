@@ -182,21 +182,21 @@ html[data-js]:not([data-flat]) [data-active] .w-text > * {
 }
 
 .w-title {
-  font-size: clamp(1.875rem, 1.4rem + 1.6vw, 3rem);
-  line-height: 1.02;
+  font-size: clamp(1.5rem, 1.1rem + 1.1vw, 2.25rem);
+  line-height: 1.1;
   color: var(--fg);
   text-wrap: balance;
 }
 
 /* A long title (a piece's), a step smaller so it stays a few lines. */
 .w-title-long {
-  font-size: clamp(1.625rem, 1.3rem + 1.1vw, 2.375rem);
-  line-height: 1.08;
+  font-size: clamp(1.25rem, 1rem + 0.7vw, 1.75rem);
+  line-height: 1.18;
 }
 
 .w-lead {
   margin-top: 1rem;
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   line-height: 1.55;
   color: var(--fg-soft);
   text-wrap: pretty;
@@ -234,13 +234,13 @@ html[data-js]:not([data-flat]) [data-active] .w-text > * {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.25rem 1rem;
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   color: var(--fg);
 }
 
 .w-list-note {
-  font-size: 0.9375rem;
-  line-height: 1.5;
+  font-size: 0.8125rem;
+  line-height: 1.55;
   color: var(--fg-muted);
   text-wrap: pretty;
 }
@@ -462,7 +462,7 @@ html:not([data-stage]) .w-hud {
 
 .explore-title {
   margin-top: 0.75rem;
-  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-size: clamp(1.5rem, 3.5vw, 2.25rem);
   color: var(--fg);
 }
 
@@ -512,7 +512,7 @@ html:not([data-stage]) .w-hud {
 }
 
 .explore-list dt {
-  font-size: 1.125rem;
+  font-size: 1rem;
   color: var(--fg);
 }
 
@@ -684,8 +684,7 @@ html[data-stage] .w-kicker::before {
   left: 0;
   white-space: pre;
   color: #fff;
-  font-size: 0.8rem;
-  letter-spacing: 0.12em;
+  font-size: 0.75rem;
   line-height: 1.5;
   text-shadow: 0 0 10px rgb(52 60 72 / 0.6);
   transform: translateY(-50%);
@@ -712,7 +711,7 @@ html[data-stage] .w-kicker::before {
 }
 
 .w-callout-go:hover {
-  letter-spacing: 0.16em;
+  letter-spacing: 0.04em;
 }
 
 @media (max-width: 899px) {
@@ -740,9 +739,7 @@ html[data-stage] .w-kicker::before {
 
 .w-nodes text {
   fill: #fff;
-  font-family: var(--font-carved), serif;
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  font-size: 11px;
 }
 
 /* While the camera flies through the portal to the end (World.tsx), the words step aside. */
@@ -784,11 +781,11 @@ html[data-flight] :is(.w-text, .w-callout) {
   }
 
   .w-title {
-    font-size: clamp(2rem, 7.5vw, 2.75rem);
+    font-size: clamp(1.5rem, 6.2vw, 2.125rem);
   }
 
   .w-lead {
     margin-top: 0.75rem;
-    font-size: 1rem;
+    font-size: 0.875rem;
   }
 }

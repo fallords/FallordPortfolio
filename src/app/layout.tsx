@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cinzel, EB_Garamond } from "next/font/google";
+import { IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 import "@/components/motion/motion.css";
 import { SITE_URL } from "@/lib/site";
@@ -9,17 +9,11 @@ import PageLoading from "@/components/PageLoading";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { BOOT_SCRIPT } from "@/lib/intro";
 
-// Everything that is read: a book face, set as the pages of a manuscript are.
-const text = EB_Garamond({
+// The one face of the site, for headings and text alike, as on igloo.inc.
+const text = IBM_Plex_Mono({
   variable: "--font-text",
   subsets: ["latin"],
-});
-
-// The headings: carved Roman capitals, for the medieval world the page walks through.
-const carved = Cinzel({
-  variable: "--font-carved",
-  subsets: ["latin"],
-  weight: ["500", "700"],
+  weight: ["400", "500"],
 });
 
 // Pinch-zoom stays enabled (WCAG 1.4.4) — no maximumScale, no userScalable.
@@ -69,7 +63,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
       <body
-        className={`${text.variable} ${carved.variable} font-sans antialiased`}
+        className={`${text.variable} font-sans antialiased`}
       >
         <IntroScreen />
         <ErrorBoundary>

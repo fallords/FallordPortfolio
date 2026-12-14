@@ -11,7 +11,7 @@ import Veil from "./Veil";
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
- * The screen over the home page until its world is there: the name in carved capitals in the mist, and a hairline
+ * The screen over the home page until its world is there: the name in plain type in the mist, and a hairline
  * under it that creeps along while the page loads and fills when the 3D world has drawn its first frame. Then it thins
  * away like fog, and the hero's entrance plays as it goes.
  *

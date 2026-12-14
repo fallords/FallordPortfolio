@@ -66,10 +66,10 @@
   --syntax-number: var(--accent);
 
   /* The steps of running text; headings take their size where they are used. */
-  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
-  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
-  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
-  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+  --step-small: clamp(0.75rem, 0.73rem + 0.1vw, 0.8125rem);
+  --step-body: clamp(0.9375rem, 0.9rem + 0.15vw, 1.0625rem);
+  --step-lead: clamp(1rem, 0.95rem + 0.3vw, 1.1875rem);
+  --step-head: clamp(1.5rem, 1.1rem + 2vw, 2.75rem);
 
   /* The bar at the top: every screen that is held on stage sits under it. */
   --bar-h: 3rem;
@@ -83,9 +83,9 @@
 
 @theme inline {
   --font-sans: var(--font-text);
-  --font-mono: var(--font-carved);
+  --font-mono: var(--font-text);
   --font-code: ui-monospace, monospace;
-  --font-display: var(--font-carved);
+  --font-display: var(--font-text);
 }
 
 html {
@@ -120,7 +120,7 @@ html {
 body {
   background: var(--mist) fixed;
   color: var(--fg);
-  font-family: var(--font-text), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-text), ui-monospace, monospace;
   overflow-x: clip;
 }
 
@@ -196,18 +196,18 @@ button:not(:disabled),
    * sentence case, set tight; the size comes from where it is used.
    */
   .display {
-    font-family: var(--font-carved), ui-serif, Georgia, serif;
+    font-family: var(--font-text), ui-monospace, monospace;
     font-weight: 500;
-    letter-spacing: 0.01em;
-    line-height: 1;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
   }
 
-  /* A small engraved caption: the carved capitals, small and spaced. */
+  /* A small readout: capitals, small. */
   .label {
-    font-family: var(--font-carved), ui-serif, Georgia, serif;
+    font-family: var(--font-text), ui-monospace, monospace;
     font-size: 0.7rem;
     line-height: 1.6;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
   }
 
@@ -266,9 +266,9 @@ button:not(:disabled),
     border: 1px solid var(--accent-line);
     background: var(--accent-wash);
     color: var(--accent);
-    font-family: var(--font-carved), ui-serif, Georgia, serif;
+    font-family: var(--font-text), ui-monospace, monospace;
     font-size: 0.72rem;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
     white-space: nowrap;
     transition:
@@ -427,7 +427,7 @@ button:not(:disabled),
 
   /* A chapter's numeral: very large and barely there, beside the heading it numbers. */
   .chapter-num {
-    font-family: var(--font-text), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-text), ui-monospace, monospace;
     font-weight: 500;
     font-size: clamp(4.5rem, 13vw, 12.5rem);
     line-height: 1;
@@ -478,7 +478,7 @@ button:not(:disabled),
 }
 
 /*
- * The home page's loading screen (IntroScreen), up while data-intro is "show": the name in carved capitals in the
+ * The home page's loading screen (IntroScreen), up while data-intro is "show": the name in capitals in the
  * mist, a hairline under it that fills when the 3D world is there, and then the whole sheet thins away like fog
  * lifting (1100ms, INTRO_FADE_MS). With JavaScript off there is nothing to wait for and it never shows.
  */
@@ -545,7 +545,7 @@ html[data-intro="leaving"] .intro-fill {
 /*
  * The veil (Veil.tsx): the one look of every screen outside the world, the intro, the wait between pages, the
  * error pages and the 404. The world's mist over its field of dots, a HUD bracket in each corner, the title in
- * carved capitals with a soft shadow, and the torchlight amber only on the hairline and what is pointed at.
+ * capitals with a soft shadow, and the torchlight amber only on the hairline and what is pointed at.
  */
 .veil {
   position: fixed;
@@ -680,8 +680,8 @@ html[data-intro="leaving"] .intro-fill {
 
 .veil-title {
   margin: 0;
-  font-size: clamp(2rem, 6vw, 4rem);
-  letter-spacing: 0.08em;
+  font-size: clamp(1.5rem, 4.5vw, 3rem);
+  letter-spacing: -0.03em;
   line-height: 1.05;
   overflow-wrap: anywhere;
   text-wrap: balance;

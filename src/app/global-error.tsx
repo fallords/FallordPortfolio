@@ -7,8 +7,8 @@ import "./globals.css";
 /*
  * The last resort: an error in the root layout itself, where app/error.tsx
  * can't help because the layout is what failed. It brings its own <html> and
- * <body>; the layout's fonts went down with it, so the veil's carved capitals
- * fall back to the system serif. Otherwise it is the error page.
+ * <body>; the layout's fonts went down with it, so the words
+ * fall back to the system's monospace. Otherwise it is the error page.
  */
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
     useEffect(() => {

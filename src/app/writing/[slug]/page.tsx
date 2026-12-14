@@ -96,10 +96,10 @@ export default async function EssayPage({
                             <p className="font-mono text-xs text-[var(--fg-dim)] md:text-sm">
                                 {essay.field} · {essay.year} · {essay.readingTime} read
                             </p>
-                            <h1 className="mt-3 min-w-0 font-display text-[2rem] font-medium leading-[1.08] tracking-[-0.03em] text-balance wrap-anywhere md:text-5xl">
+                            <h1 className="mt-3 min-w-0 font-display text-[1.5rem] font-medium leading-[1.2] tracking-[-0.03em] text-balance wrap-anywhere md:text-4xl">
                                 {essay.title}
                             </h1>
-                            {essay.subtitle && <p className="mt-3 text-lg leading-snug text-[var(--fg-muted)] md:text-xl">{essay.subtitle}</p>}
+                            {essay.subtitle && <p className="mt-3 text-base leading-normal text-[var(--fg-muted)] md:text-lg">{essay.subtitle}</p>}
 
                             {/* The full text lives in the PDF, so it sits right under the title. */}
                             {essay.pdfUrl && (
@@ -141,7 +141,7 @@ export default async function EssayPage({
                             {summary.label}
                         </h2>
                         {summary.paragraphs.map((paragraph, i) => (
-                            <p key={i} className="mb-7 font-sans text-[1.125rem] leading-[1.75] text-pretty text-[var(--fg-soft)] md:text-[1.25rem]">
+                            <p key={i} className="mb-7 font-sans text-[0.9375rem] leading-[1.75] text-pretty text-[var(--fg-soft)] md:text-[1.0625rem]">
                                 {paragraph}
                             </p>
                         ))}
