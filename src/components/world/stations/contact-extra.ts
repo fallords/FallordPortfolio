@@ -148,66 +148,41 @@ void main() {
 };
 
 /**
- * The engraved floor: bands of noise travelling outward from the middle, fine triangle lines etched inside the
- * bands, the whole brighter toward the rim and cut off at it.
- */
-export const FLOOR_SHADER = {
-    vertexShader: UV_VERT,
-    fragmentShader: /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uTime;
-uniform float uOpacity;
-varying vec2 vUv;
-float tri(vec2 p) {
-    vec3 k = vec3(p.x, 0.5 * p.x + 0.8660254 * p.y, -0.5 * p.x + 0.8660254 * p.y);
-    vec3 d = abs(fract(k + 0.5) - 0.5);
-    float m = min(d.x, min(d.y, d.z));
-    float w = fwidth(m);
-    return 1.0 - smoothstep(0.012, 0.012 + w * 1.5, m);
-}
-void main() {
-    float y = length(vUv - 0.5) * 2.0;
-    if (y > 1.0) discard;
-    float nz = texture2D(uNoise, vUv * 0.25 + 0.13).r * texture2D(uNoise, vUv * 0.8 + 0.31).r;
-    float n = sin(nz * 13.0 + uTime - y * 10.0) * 0.5 + 0.5;
-    float mask = smoothstep(0.18, 0.22, n) * (1.0 - n * 0.75);
-    float lines = tri((vUv * 2.0 + n * 0.04) * 30.0);
-    float a = lines * mask * 0.8 + pow(mask, 5.0) * 0.5 + smoothstep(0.5, 1.0, y) * 0.35;
-    a *= 1.0 - smoothstep(0.88, 1.0, y);
-    gl_FragColor = vec4(vec3(0.7, 0.8, 1.0) * 1.1, clamp(a, 0.0, 1.0) * uOpacity);
-    ${END}
-}`,
-};
-
-/**
- * Motes drawn as small lit spheres (a normal made from the point's own square): grey-blue in the shade, pale where
- * the light falls, flashing white and half see-through when fast (a cheap motion blur), white at first (uWhite).
+ * Motes drawn as small lit spheres (a normal made from the point's own square), in igloo's own colours: night blue in
+ * the shade, pale slate where the light falls, each also shaded by where it stands in the mark (vShade), so the whole
+ * reads as one lit body; flashing pale blue and half see-through when fast (a cheap motion blur), white at first (uWhite).
  */
 export const MOTE = {
     vertexShader: /* glsl */ `
 attribute float aSpeed;
 uniform float uSize;
 uniform float uHeight;
+uniform float uMid;
 varying float vSpeed;
+varying float vShade;
 void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
     gl_PointSize = uSize * projectionMatrix[1][1] * uHeight * 0.5 / max(0.1, -mv.z);
     vSpeed = aSpeed;
+    // The light stands high to the right and a little in front.
+    vShade = smoothstep(-1.5, 0.75, dot(position - vec3(0.0, uMid, 0.0), vec3(0.5, 0.75, 1.1)));
 }`,
     fragmentShader: /* glsl */ `
 uniform float uOpacity;
 uniform float uWhite;
 varying float vSpeed;
+varying float vShade;
 void main() {
     vec2 uv = gl_PointCoord * 2.0 - 1.0;
     float r2 = dot(uv, uv);
     if (r2 > 1.0) discard;
     vec3 n = vec3(uv.x, -uv.y, sqrt(1.0 - r2));
-    float ramp = max(0.0, dot(normalize(vec3(-0.35, 0.75, 0.55)), n));
-    vec3 c = mix(vec3(0.3, 0.35, 0.43), vec3(0.93, 0.96, 1.0), ramp);
+    float ramp = max(0.0, dot(normalize(vec3(0.45, 0.75, 0.5)), n)) * vShade;
+    // #222b42 to #bdc6d4 on the screen, raised here for what the tone mapping takes away.
+    vec3 c = mix(vec3(0.045, 0.058, 0.1), vec3(0.95, 1.04, 1.2), ramp);
     float fast = smoothstep(0.03, 0.09, vSpeed);
-    c = mix(c, vec3(1.25, 1.3, 1.4), fast * fast);
+    c = mix(c, vec3(1.0, 1.2, 1.4), fast * fast);
     c = mix(c, vec3(1.2), uWhite);
     gl_FragColor = vec4(c, uOpacity * (1.0 - 0.5 * fast));
     ${END}

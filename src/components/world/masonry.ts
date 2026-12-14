@@ -118,8 +118,9 @@ const build = (stones: Stone[], seed: number, fine: number) => mergeGeometries(s
  * `uLift` pushes every stone out by its own give; instanced, each copy's `aFront` does. Faded out from
  * `fade`[0] to [1] below the middle, when it is given.
  */
-export function hewnMaterial(opts: { front?: boolean; fade?: [number, number] } = {}) {
-    const uniforms = { uLift: { value: 0 }, uTime: { value: 0 }, uFade: { value: new THREE.Vector2(...(opts.fade ?? [99, 100])) } };
+export function hewnMaterial(opts: { front?: boolean; fade?: [number, number]; frost?: number } = {}) {
+    // frost: how pale what faces up is.
+    const uniforms = { uLift: { value: 0 }, uFrost: { value: opts.frost ?? 0.55 }, uTime: { value: 0 }, uFade: { value: new THREE.Vector2(...(opts.fade ?? [99, 100])) } };
     const { normal, rough } = stoneMaps();
     const mat = new THREE.MeshStandardMaterial({ color: 0x737b88, roughness: 1, normalMap: normal, roughnessMap: rough, vertexColors: true, transparent: !!opts.fade });
     mat.normalScale.setScalar(1.9);
@@ -141,14 +142,14 @@ vAt = transformed;
 #endif`,
             );
         sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform vec2 uFade;\nvarying vec3 vAt;\nvarying float vUp;\nvarying float vLift;")
+            .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uFrost;\nuniform vec2 uFade;\nvarying vec3 vAt;\nvarying float vUp;\nvarying float vLift;")
             .replace(
                 "#include <color_fragment>",
                 `// Kept in the vertex colour: the stone's own tone, how near an edge, whether it faces a neighbour.
 float edge = vColor.g;
 float face = 1.0 - vColor.b;
 diffuseColor.rgb *= vColor.r * mix(1.0, 0.72, edge * edge) * mix(0.6, 1.0, face);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.77, 0.85), smoothstep(0.55, 0.9, vUp) * 0.55);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.77, 0.85), smoothstep(0.55, 0.9, vUp) * uFrost);
 diffuseColor.a *= 1.0 - smoothstep(uFade.x, uFade.y, -vAt.y);`,
             )
             .replace(
@@ -163,7 +164,7 @@ totalEmissiveRadiance += vec3(0.62, 0.78, 1.0) * ((1.0 - face) * (0.22 + vLift *
 }
 
 /** What shines out through the gaps: a plain body of light just behind the stones' faces. */
-export const gapLight = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.88, 1.15), fog: false });
+export const gapLight = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.88, 1.15) });
 
 /** The banners' pier, standing on y 0: a moulded plinth, drums of three stones turned from course to course, a plain
  * cap over the crown of iron, and the broken start of what it once carried. */
@@ -202,4 +203,23 @@ export function course(gap: number, phone: boolean) {
         x += w;
     }
     return { geo: build(stones, 5, phone ? 0.2 : 0.12), face: D / 2, W, D };
+}
+
+/** A desk of cut stone for a book: the foot, standing on y 0, its stones parted by lit joints, and in the book's own
+ * sloping space the slab it lies on, with a lip to hold it. */
+export function desk(phone: boolean) {
+    const G = 0.018;
+    const fine = phone ? 0.2 : 0.1;
+    const base: Stone[] = [
+        { w: 1.36, h: 0.16 - G, d: 0.98, y: 0.08 },
+        { w: 0.62 - G, h: 0.44 - G, d: 0.66, x: -0.2, y: 0.38 },
+        { w: 0.4 - G, h: 0.44 - G, d: 0.66, x: 0.31, y: 0.38 },
+        { w: 0.42 - G, h: 0.44 - G, d: 0.66, x: -0.3, y: 0.82 },
+        { w: 0.6 - G, h: 0.44 - G, d: 0.66, x: 0.21, y: 0.82 },
+    ];
+    const slab: Stone[] = [
+        { w: 1.56, h: 0.17, d: 1.06, y: -0.087 },
+        { w: 1.5, h: 0.09, d: 0.07, y: 0.03, z: 0.47 },
+    ];
+    return { base: build(base, 31, fine), slab: build(slab, 41, fine) };
 }

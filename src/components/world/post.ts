@@ -24,8 +24,8 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 export class CutPass extends Pass {
     progress = 0;
     time = 0;
-    private rtA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    private rtB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    readonly rtA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    readonly rtB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     private quad: FullScreenQuad;
     private uniforms: Record<string, THREE.IUniform>;
 
@@ -197,24 +197,28 @@ function runeTexture() {
  * `uProgress` (the path), the nearer the faster. Show `group` only while a station after the keep is being drawn.
  */
 export function voidBackground() {
+    // The haze is all soft shapes and the dearest thing on the screen to work out: drawn once a frame at a quarter of the
+    // size (draw), then stretched, with only the grid of points and the grain laid over it at full size.
+    const haze = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     const uniforms = {
+        tHaze: { value: haze.texture },
         tRunes: { value: runeTexture() },
         uTime: { value: 0 },
         uProgress: { value: 0 },
         uAspect: { value: 1 },
-        uC1: { value: new THREE.Color(0x666d7b) },
-        uC2: { value: new THREE.Color(0xa3abba) },
-        uC3: { value: new THREE.Color(0xbcc4d1) },
+        uC1: { value: new THREE.Color(0x696e7c) },
+        uC2: { value: new THREE.Color(0x999eac) },
+        uC3: { value: new THREE.Color(0xb1b6c4) },
     };
     const group = new THREE.Group();
 
-    const bg = new THREE.Mesh(
-        new THREE.PlaneGeometry(2, 2),
+    const vertexShader = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+    const quad = new FullScreenQuad(
         new THREE.ShaderMaterial({
             uniforms,
-            vertexShader: /* glsl */ `
-varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+            vertexShader,
             fragmentShader: /* glsl */ `
 uniform sampler2D tRunes;
 uniform float uTime;
@@ -253,12 +257,33 @@ void main() {
     q = mat2(0.83, 0.56, -0.56, 0.83) * q;
     float smoke = fb(vec2(q.x * 0.8 - t * 2.0, q.y * 3.4 + t));
     smoke *= smoothstep(0.25, 0.85, vn(q * 1.1 + 4.0 + t));
-    c += vec3(0.95, 0.98, 1.05) * smoothstep(0.2, 0.8, smoke) * 0.24 * (1.0 - corner * 0.6);
+    c += vec3(0.95, 0.98, 1.05) * smoothstep(0.2, 0.8, smoke) * 0.18 * (1.0 - corner * 0.6);
     // Runes far out of focus, at two depths, let through only here and there.
     float veil = smoothstep(0.45, 0.75, vn(s * 2.1 + vec2(-t * 1.4, -uProgress * 1.6)));
     float far = texture2D(tRunes, s * 0.75 + vec2(t * 0.12, -uProgress * 0.8)).r;
     float close = texture2D(tRunes, s * 0.42 + vec2(0.37 - t * 0.2, 0.2 - uProgress * 1.25)).r;
     c += (far * 0.07 + close * 0.1) * veil;
+    gl_FragColor = vec4(c, 1.0);
+}`,
+            depthTest: false,
+            depthWrite: false,
+        }),
+    );
+    const bg = new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShaderMaterial({
+            uniforms,
+            vertexShader,
+            fragmentShader: /* glsl */ `
+uniform sampler2D tHaze;
+uniform float uTime;
+uniform float uProgress;
+uniform float uAspect;
+varying vec2 vUv;
+${COMMON}
+void main() {
+    vec2 s = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
+    vec3 c = texture2D(tHaze, vUv).rgb;
     // The grid of points.
     vec2 du = s * 14.0 + vec2(0.0, -uProgress * 12.0);
     float rr = length(fract(du) - 0.5);
@@ -279,5 +304,20 @@ void main() {
     bg.renderOrder = -3;
     group.add(bg);
 
-    return { group, uniforms };
+    return {
+        group,
+        uniforms,
+        setSize: (w: number, h: number) => haze.setSize(Math.ceil(w / 4), Math.ceil(h / 4)),
+        /** The haze for this frame; before the scene is drawn, and only while the void is in view. */
+        draw: (renderer: THREE.WebGLRenderer) => {
+            renderer.setRenderTarget(haze);
+            quad.render(renderer);
+            renderer.setRenderTarget(null);
+        },
+        dispose: () => {
+            haze.dispose();
+            (quad.material as THREE.Material).dispose();
+            quad.dispose();
+        },
+    };
 }

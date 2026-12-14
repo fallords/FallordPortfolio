@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { FLOOR, hash, Mats, Built, glowSprite, clamp01, keepShape, noiseTexture } from "../kit";
-import { FLOOR_SHADER, logoPoints, MOTE, RIM, SMOKE } from "./contact-extra";
+import { dais } from "../dais";
+import { logoPoints, MOTE, RIM, SMOKE } from "./contact-extra";
 
 const ss = THREE.MathUtils.smoothstep;
 
-/** A tiling noise for the smoke and the floor, without mipmaps: the smoke reads it across a seam of its angle. */
+/** A tiling noise for the smoke, without mipmaps: the smoke reads it across a seam of its angle. */
 function windTexture(seed: number) {
     const tex = noiseTexture(128, 4, 3, seed);
     tex.generateMipmaps = false;
@@ -98,7 +99,8 @@ export function emblem(mats: Mats): Built {
     // In the middle: two hairline rings of light (no cloud: the gates stand open, the way through clear).
     const haloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xe8f0ff).multiplyScalar(2.2), transparent: true, opacity: 0 });
     const halo = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.012, 6, 128), haloMat);
-    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(1.86, 0.01, 6, 128), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xe8f0ff).multiplyScalar(1.6) }));
+    const halo2Mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xe8f0ff).multiplyScalar(1.6), transparent: true });
+    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(1.86, 0.01, 6, 128), halo2Mat);
     const light = new THREE.PointLight(0xeef3ff, 6, 8, 2);
     // Where the camera is, read as the outer hairline is drawn: the rings answer to its distance.
     halo2.frustumCulled = false;
@@ -141,19 +143,21 @@ export function emblem(mats: Mats): Built {
             ringGroups.forEach((rg, i) => {
                 const sign = i % 2 ? -1 : 1;
                 rg.rotation.set(0, pass1 * Math.PI * 0.15 * sign, time * 0.08 * sign * (1 + i * 0.4) + pass2 * Math.PI * 0.3 * sign);
-                rims[i]!.uniforms.uGlow!.value = ringGlow[i]!;
+                rims[i]!.uniforms.uGlow!.value = ringGlow[i]! * ARRIVE.value;
             });
-            stone.opacity = 1 - ss(d0, 13, 21);
-            stone.depthWrite = stone.opacity > 0.99;
+            // Thinned by the mist, and not there at all until the camera has begun to turn down to it.
+            stone.opacity = (1 - ss(d0, 13, 21)) * ARRIVE.value;
+            halo2Mat.opacity = ARRIVE.value;
+            group.visible = ARRIVE.value > 0;
             smokes.forEach((s) => {
-                s.mat.uniforms.uOpacity!.value = 1 - ss(d0, 7, 16);
+                s.mat.uniforms.uOpacity!.value = (1 - ss(d0, 7, 16)) * ARRIVE.value;
                 s.mesh.rotation.z = time * s.spin;
             });
             halo.rotation.x = Math.sin(time * 0.5) * 0.2;
             halo2.rotation.y = Math.sin(time * 0.4) * 0.25;
             const lit = ss(1 - ss(d0, 3, 12), 0.6, 0.85);
-            haloMat.opacity = lit;
-            light.intensity = 6 * lit;
+            haloMat.opacity = lit * ARRIVE.value;
+            light.intensity = 6 * haloMat.opacity;
         },
     };
 }
@@ -173,18 +177,22 @@ export const STAGE = new THREE.Vector3(0, -36, 19);
  */
 export const PORTALS = [30, 22, 14].map((y) => new THREE.Vector3(0, STAGE.y + FLOOR + y, STAGE.z));
 /** How high the mark's middle stands over the floor, in the stage's own space. */
-const MARK_Y = FLOOR + 1.8;
+const MARK_Y = FLOOR + 1.7;
+/** How much larger the floor is than the other stations'. */
+const WIDE = 1.7;
 /** The middle of the mark standing on the plinth, where the camera comes to rest looking (station space). */
 export const MARK_CENTRE = new THREE.Vector3(0, STAGE.y + MARK_Y, STAGE.z);
+const LEAN = 0.12;
 /** How far through the portal the camera is, 0 (not yet) to 1, set by World.tsx each frame: the floor and the mark are there only past the rings. */
 export const THROUGH = { value: 0 };
+/** How far the gates have come out of the mist, 0 to 1, set by World.tsx as the camera turns from the last book to them. */
+export const ARRIVE = { value: 0 };
 
 /**
  * The end, under three gates: rings of stone (emblem) lying flat one above the other high over it, each pulling
  * itself together out of scattered pieces as the camera comes near (so, as the reader scrolls), and the camera comes
- * down through all three; below the last lies a floor engraved with rings, where motes of light stand on a plinth in the
- * mark of a way to reach me (an envelope, LinkedIn, Instagram), changed by the arrows round it; pointing at one of the
- * links calls its mark at once. Each mote is held to its place by a spring, stirred by a flowing noise and pushed by
+ * down through all three; below the last lies a round stone floor, where motes of light stand in the mark
+ * of a way to reach me: an envelope, or LinkedIn's or Instagram's while its link is pointed at. Each mote is held to its place by a spring, stirred by a flowing noise and pushed by
  * the pointer, as igloo's particle creatures are.
  */
 export function motes(mats: Mats, phone: boolean): Built {
@@ -205,7 +213,7 @@ export function motes(mats: Mats, phone: boolean): Built {
     const stage = new THREE.Group();
     stage.position.copy(STAGE);
     group.add(stage);
-    const n = phone ? 4000 : 10000;
+    const n = phone ? 4000 : 8000;
     const shape = keepShape();
     const keep = new Float32Array(n * 3);
     const start = new Float32Array(n * 3);
@@ -236,7 +244,14 @@ export function motes(mats: Mats, phone: boolean): Built {
     // The marks, lying on the floor face up, in the order of the panel's arrows. One the canvas cannot give stays the keep.
     const shapes = (["email", "linkedin", "instagram"] as const).map((l) => {
         const out = keep.slice();
-        logoPoints(l, n, out, 2.6, FLOOR + 0.5);
+        logoPoints(l, n, out, 2.6, MARK_Y - 1.3);
+        // Leaning back, to face the camera that looks down on it.
+        for (let i = 0; i < n; i++) {
+            const y = out[i * 3 + 1]! - MARK_Y;
+            const z = out[i * 3 + 2]!;
+            out[i * 3 + 1] = MARK_Y + y * Math.cos(LEAN) + z * Math.sin(LEAN);
+            out[i * 3 + 2] = z * Math.cos(LEAN) - y * Math.sin(LEAN);
+        }
         return out;
     });
     const from = start.slice();
@@ -249,9 +264,8 @@ export function motes(mats: Mats, phone: boolean): Built {
     geo.setAttribute("aSpeed", new THREE.BufferAttribute(speed, 1));
     const moteMat = new THREE.ShaderMaterial({
         ...MOTE,
-        uniforms: { uSize: { value: 0.045 }, uHeight: { value: 1000 }, uOpacity: { value: 0.95 }, uWhite: { value: 1 } },
+        uniforms: { uSize: { value: 0.052 }, uHeight: { value: 1000 }, uOpacity: { value: 0.95 }, uWhite: { value: 1 }, uMid: { value: MARK_Y } },
         transparent: true,
-        depthWrite: false,
     });
     const points = new THREE.Points(geo, moteMat);
     points.frustumCulled = false;
@@ -263,54 +277,18 @@ export function motes(mats: Mats, phone: boolean): Built {
     const glow = glowSprite(mats, 0xffffff, 4, 0.12);
     glow.position.y = MARK_Y;
 
-    // The floor under the portal, as igloo's end: a wide disc of pitted stone a shade darker than the mist, engraved
-    // with rings, the outermost lit along its edge; in its middle a low step and a plinth with a rim of light, where
-    // the mark stands. It is there only below the rings: seen from above them there is nothing but mist.
-    const stoneMat = mats.stone.clone();
-    stoneMat.color.set(0x7c838d);
-    stoneMat.bumpScale = 5;
-    stoneMat.transparent = true;
-    const fades: (THREE.Material & { opacity: number })[] = [stoneMat];
-    const base = new THREE.Mesh(new THREE.CircleGeometry(16, 128).rotateX(-Math.PI / 2), stoneMat);
-    base.position.y = FLOOR;
-    base.receiveShadow = true;
-    const step = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.45, 0.14, 128), stoneMat);
-    step.position.y = FLOOR + 0.07;
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.05, 0.28, 128), stoneMat);
-    plinth.position.y = FLOOR + 0.28;
-    step.receiveShadow = plinth.receiveShadow = plinth.castShadow = true;
-    const lines = new THREE.Group();
-    // The rings cut in the floor (a hairline each) and the lit edges: the plinth's rim and the floor's outer ring.
-    for (const [r, tube, y, bright] of [
-        [2.02, 0.018, FLOOR + 0.42, 2.2],
-        [3.42, 0.012, FLOOR + 0.145, 1.2],
-        [5.2, 0.01, FLOOR + 0.012, 0.9],
-        [7.3, 0.01, FLOOR + 0.012, 0.9],
-        [9.6, 0.012, FLOOR + 0.012, 1],
-        [12.4, 0.05, FLOOR + 0.03, 2.4],
-    ] as const) {
-        const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xdfe8ff).multiplyScalar(bright), transparent: true, depthWrite: false });
-        fades.push(m);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 6, 256).rotateX(Math.PI / 2), m);
-        ring.position.y = y;
-        lines.add(ring);
-    }
-    const time0 = { value: 0 };
-    const floorMat = new THREE.ShaderMaterial({
-        ...FLOOR_SHADER,
-        uniforms: { uNoise: { value: windTexture(23) }, uTime: time0, uOpacity: { value: 0 } },
-        transparent: true,
-        depthWrite: false,
-    });
-    const engraving = new THREE.Mesh(new THREE.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), floorMat);
-    engraving.position.y = FLOOR + 0.01;
-    stage.add(base, step, plinth, lines, engraving, points, glow);
+    // The floor under the portal: the same round of cut stone as the stations before it, wider. Dark, under the
+    // pale mist the mark stands against.
+    const floor = dais(phone);
+    floor.mesh.scale.setScalar(WIDE);
+    floor.mesh.position.y = FLOOR - 0.14 * WIDE;
+    stage.add(floor.mesh, points, glow);
     let gathered = false;
 
-    // The mark asked for: by the panel's arrows (a "contact-logo" event), or by a link under the pointer (or keyboard
-    // focus), which wins while held.
-    let chosen = 0;
+    // The mark asked for: the envelope, or that of the link under the pointer (or keyboard focus) while it is held.
     let hover = -1;
+    // On a touch screen, which has nothing to point with, the arrows round the mark choose it (Contact.tsx).
+    let chosen = 0;
     let listening = false;
     // Every listener on the page goes with the station (dispose), so a rebuilt world does not leave old ones behind.
     const off = new AbortController();
@@ -337,8 +315,8 @@ export function motes(mats: Mats, phone: boolean): Built {
     window.addEventListener(
         "contact-logo",
         (e) => {
-            const i = Number((e as CustomEvent).detail);
-            if (i >= 0 && i < shapes.length) chosen = i;
+            hover = -1; // a link touched before no longer holds the mark
+            chosen = (e as CustomEvent<number>).detail;
         },
         { signal },
     );
@@ -361,7 +339,12 @@ export function motes(mats: Mats, phone: boolean): Built {
         tick: (time, t) => {
             if (!listening) listen();
             gates.forEach((g) => g.tick?.(time, t));
-            time0.value = time;
+            // Nothing of the floor or the motes is in view before the camera turns to them: no need to move them.
+            if (!gathered && THROUGH.value <= 0 && time !== 0) {
+                stage.visible = false;
+                return;
+            }
+            stage.visible = true;
             const goal = hover >= 0 ? hover : chosen;
             // The motes wait scattered until the camera comes through the rings, then gather into the mark.
             if (!gathered) {
@@ -430,7 +413,7 @@ export function motes(mats: Mats, phone: boolean): Built {
                 // As igloo's creatures: never still. Every mote buzzes at random and is stirred by its own eddy; now and
                 // then one works loose (the spring slackens, the stir grows), drifts off, and is pulled back into the mark.
                 const ph = delay[i]! * 6.283;
-                const loose = Math.max(0, Math.sin(tc * 0.3 + ph * 5)) ** 6;
+                const loose = Math.max(0, Math.sin(tc * 0.3 + ph * 5)) ** 14;
                 const pull = SPRING * (1 - loose * 0.88);
                 const stir = CURL * (1 + loose * 6);
                 let ax = (hx - px) * pull + (Math.sin(py * 3.1 + tc * 1.7 + ph) + Math.sin(pz * 2.3 - tc * 1.3)) * stir + (Math.random() - 0.5) * JITTER;
@@ -471,11 +454,10 @@ export function motes(mats: Mats, phone: boolean): Built {
             (glow.material as THREE.SpriteMaterial).opacity = 0.12 * clamp01(t / 2);
             // The floor and the motes are there once the camera is through the portal.
             const lit = time === 0 ? 1 : THROUGH.value;
-            fades.forEach((m) => (m.opacity = lit));
-            stoneMat.depthWrite = lit > 0.99;
-            floorMat.uniforms.uOpacity!.value = lit;
+            floor.mesh.material.opacity = lit;
+            floor.uniforms.uTime.value = time;
             moteMat.uniforms.uOpacity!.value = 0.95 * lit;
-            points.visible = glow.visible = engraving.visible = lines.visible = lit > 0.002;
+            points.visible = glow.visible = floor.mesh.visible = lit > 0.002;
         },
         dispose: () => off.abort(),
         // The pointer's ray comes in the station's space; the motes live on the stage, further on.

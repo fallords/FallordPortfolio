@@ -315,7 +315,7 @@ vec2 wdir = vec2(${WIND.x}, ${WIND.y});
 float w = texture2D(tWind, vGround.xz * 0.15 - wdir * uWind * 0.15).r;
 w *= texture2D(tWind, vGround.xz * 0.17 + 0.31 - wdir * uWind * 0.19).r;
 float lowGround = 1.0 - clamp((vGround.y - ${FLOOR.toFixed(2)}) * 0.6 + 0.75, 0.0, 1.0);
-gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), clamp((w - 0.12) * 5.0, 0.0, 1.0) * lowGround * 0.4);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.5, 0.54, 0.64), clamp((w - 0.12) * 5.0, 0.0, 1.0) * lowGround * 0.4);
 // Sparkle: a few grains in the snow (not the rock) catch the light, each in its own moment, only near enough to be
 // seen as grains.
 vec2 grain = floor(vGround.xz * 38.0);
@@ -334,6 +334,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround
     land.userData.wind = wind;
     land.userData.reveal = reveal;
     land.receiveShadow = true;
+    land.renderOrder = 1; // after the keep and the trees, so what they hide of it is never shaded
 
     // The rocks: dark stone coloured in Blender (snow on the faces turned up, rime where the drift meets them), coming
     // in square by square with the ground.

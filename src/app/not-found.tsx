@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Page not found · Fadhlan Bani" };
 export default function NotFound() {
     return (
         <main>
-            <Veil titleAs="h1" label="404" title="No road this way" status="Page not found" mark="404">
+            <Veil titleAs="h1" label="404" title="No road this way" status="Page not found">
                 <p className="veil-text">The link might be old, or there’s a typo in the address.</p>
                 <nav aria-label="Elsewhere" className="veil-actions">
                     <Link href="/" className="veil-btn label">

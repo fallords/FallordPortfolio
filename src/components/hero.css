@@ -157,7 +157,7 @@
   .hud-nav a {
     min-height: 3.5rem;
     gap: 1rem;
-    font-family: var(--font-display), serif;
+    font-family: var(--font-carved), serif;
     font-size: clamp(1.75rem, 8vw, 2.5rem);
     letter-spacing: 0.06em;
     color: var(--fg);

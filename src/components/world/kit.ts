@@ -12,7 +12,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
  *                   you scroll through them, they are not just held still between two changes);
  *   nodes           the keep's blocks marked with numerals under the pointer;
  *   dispose()       let go of anything held outside the scene (listeners), when the world is torn down;
- *   point(ray)      the pointer's ray in the station's own space, or null.
+ *   point(ray)      the pointer's ray in the station's own space, or null;
+ *   picked()        which of its pieces the pointer is over, when each opens something of its own (-1: none).
  */
 
 export const GAP = 12; // between stations along the path
@@ -302,6 +303,7 @@ export type Built = {
     anchorOffset?: THREE.Vector3;
     /** Whether the pointer is over the piece by the station's own test (when it hovers through point, not parts). */
     hovered?: () => boolean;
+    picked?: () => number;
     /** Lets go of anything the station holds outside the scene, such as listeners on the page. */
     dispose?: () => void;
 };

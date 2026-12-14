@@ -52,6 +52,13 @@ export function Cover({ essay }: { essay: Essay }) {
 const readLabel = (essay: Essay) => (essay.label === "Case study" ? "Read the case study" : "Read the essay");
 
 
+/** The opening of a piece, a paragraph a line, as much as the book's five open pages hold. */
+const opening = (essay: Essay) =>
+    (essay.inside ?? essay.body)
+        .map((p) => p.replace(/^(## |> )/, ""))
+        .join("\n")
+        .slice(0, 4500);
+
 /** One piece's words: its facts in one line, its title (the link), its one sentence and the two ways in. */
 function PieceText({ essay }: { essay: Essay }) {
     const href = `/writing/${essay.slug}`;
@@ -77,7 +84,7 @@ function PieceText({ essay }: { essay: Essay }) {
             </h2>
             <p className="w-lead">{essay.summary}</p>
             <p className="mt-6 flex items-center gap-x-5">
-                <Link href={href} aria-label={`${readLabel(essay)}: ${essay.title}`} className="action" data-solid>
+                <Link href={href} aria-label={`${readLabel(essay)}: ${essay.title}`} className="action" data-solid data-press>
                     {readLabel(essay)} →
                 </Link>
                 {essay.pdfUrl && (
@@ -97,8 +104,8 @@ function PieceText({ essay }: { essay: Essay }) {
 }
 
 /**
- * The pieces as stations of the 3D world (World.tsx), newest first: one block each, the thing it is about (the
- * thesis's wearable, the essay's door) beside the words, the camera gliding to it as the page scrolls.
+ * The pieces as stations of the 3D world (World.tsx), newest first: one block each, a book open at
+ * its first pages beside the words, the camera gliding to it as the page scrolls.
  */
 export default function Writing() {
     if (essaysByYear.length === 0) return null;
@@ -111,8 +118,11 @@ export default function Writing() {
                     data-seed={i + 1}
                     data-side={i % 2 ? "left" : "right"}
                     data-label={essay.title}
-                    data-code={`TOME_${["I", "II", "III", "IV", "V", "VI"][i] ?? i + 1}`}
-                    data-meta={`${essay.year} · ${essay.readingTime}`}
+                    // What the book in the 3D world is printed with (world/stations/writing.ts): its title page and first pages.
+                    data-kind={essay.label ?? "Essay"}
+                    data-year={essay.year}
+                    data-subtitle={essay.subtitle}
+                    data-text={opening(essay)}
                     className="w-block"
                 >
                     <div className="w-text">

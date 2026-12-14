@@ -22,36 +22,37 @@
  * follows without being touched.
  */
 :root {
-  --surface: #101318;
-  --surface-card: #151820;
-  --surface-raised: #1d2029;
+  --surface: #2a303c;
+  --surface-card: #313846;
+  --surface-raised: #3b4353;
 
-  --fg: #e6dcc6;
-  --fg-soft: #c2c2c2;
-  --fg-muted: #9a9a9a;
-  --fg-dim: #808080;
-  --fg-faint: #262626;
+  --fg: #ffffff;
+  --fg-soft: rgb(255 255 255 / 0.9);
+  --fg-muted: rgb(255 255 255 / 0.8);
+  --fg-dim: rgb(255 255 255 / 0.74);
+  --fg-faint: rgb(255 255 255 / 0.1);
 
-  --rule: rgba(221, 221, 221, 0.1);
-  --rule-strong: rgba(221, 221, 221, 0.2);
+  --rule: rgb(255 255 255 / 0.2);
+  --rule-strong: rgb(255 255 255 / 0.42);
+
+  /* The mist, lit and in shade: every page that isn't the stage stands in it. Dark enough for white to be read on. */
+  --mist: radial-gradient(ellipse 90% 80% at 60% 35%, #6d7383, #434957);
 
   /* A deep signal green: about 6.2:1 against the dark as text, and the same for black ink on it. */
   --green: #19a352;
-  /* Torchlight amber: the accent of the medieval world (World.tsx EMBER). */
-  --accent: #e8a24a;
-  --accent-ink: #101318;
+  /* White, as everything said over the mist is: amber and green fall under 4.5:1 there. */
+  --accent: #ffffff;
+  --accent-ink: #1d222b;
   --accent-text: var(--accent);
-  --accent-wash: rgba(232, 162, 74, 0.08);
-  --accent-line: rgba(232, 162, 74, 0.35);
-  /* The background grid's lines, the hero's grid green, faint. */
-  --grid-line: rgba(230, 220, 198, 0.03);
+  --accent-wash: rgb(255 255 255 / 0.08);
+  --accent-line: rgb(255 255 255 / 0.6);
 
   /* The inverse field: the paper of the writing covers. */
   --field: #dddddd;
   --field-ink: #050505;
 
-  --cloak: #080808;
-  --cloak-bright: #555555;
+  --cloak: #4a5366;
+  --cloak-bright: #6d7383;
   /* What you are pointing at (hover, the active item). */
   --gold: var(--accent);
 
@@ -93,6 +94,10 @@ html {
   scroll-behavior: smooth;
   /* Anchored sections land below the sticky header, not under it. */
   scroll-padding-top: 4.5rem;
+  /* Dark slate rather than the browser's white bar; its own controls dark as well. */
+  color-scheme: dark;
+  scrollbar-color: rgb(255 255 255 / 0.4) #434957;
+  background: #5b6170;
   /*
    * A tap on a phone flashes the thing tapped. The default flash is a grey-blue
    * box from the browser's own palette; this is the site's ink, faint.
@@ -113,13 +118,7 @@ html {
 }
 
 body {
-  /*
-   * The ground of every screen, the hero's screen carried on: a grid of faint green lines.
-   */
-  background:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px) 10px 0 / 80px 80px,
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px) 0 10px / 80px 80px,
-    var(--surface);
+  background: var(--mist) fixed;
   color: var(--fg);
   font-family: var(--font-text), ui-sans-serif, system-ui, sans-serif;
   overflow-x: clip;
@@ -479,12 +478,9 @@ button:not(:disabled),
 }
 
 /*
- * The first-visit intro (IntroScreen). It exists only while the script in
- * layout.tsx has set data-intro to "show": the name in carved capitals in the
- * mist, a hairline under it filling as the page gets ready, and then the
- * whole sheet thins away like fog lifting (1100ms, INTRO_FADE_MS). With
- * JavaScript off, on a repeat visit or under reduced motion there is nothing
- * to see and nothing to wait for.
+ * The home page's loading screen (IntroScreen), up while data-intro is "show": the name in carved capitals in the
+ * mist, a hairline under it that fills when the 3D world is there, and then the whole sheet thins away like fog
+ * lifting (1100ms, INTRO_FADE_MS). With JavaScript off there is nothing to wait for and it never shows.
  */
 .veil.intro {
   z-index: 100;
@@ -522,18 +518,27 @@ html[data-intro="leaving"] .veil.intro {
   position: absolute;
   inset: 0;
   background: var(--accent);
-  transform: scaleX(var(--p, 0));
+  transform: scaleX(0);
   transform-origin: left;
-  transition: transform 300ms ease-out;
+  transition: transform 400ms ease-out;
+}
+
+html[data-intro="leaving"] .intro-fill {
+  transform: none;
 }
 
 .intro-creep {
   position: absolute;
   inset: 0;
   background: var(--fg);
-  opacity: 0.35;
+  opacity: 0.75;
   transform-origin: left;
-  animation: intro-creep 1500ms cubic-bezier(0.1, 0.7, 0.3, 1) both;
+  animation: intro-creep 12s cubic-bezier(0.1, 0.7, 0.2, 1) both;
+}
+
+/* Said only when it has taken this long. It keeps its place from the start, so nothing moves when it comes. */
+.intro-slow {
+  animation: fade-in 800ms ease-out 7s both;
 }
 
 
@@ -554,7 +559,7 @@ html[data-intro="leaving"] .veil.intro {
   overflow: hidden;
   text-align: center;
   color: #fff;
-  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae);
+  background: var(--mist);
 }
 
 /* The field of dots the world floats in. */
@@ -565,8 +570,36 @@ html[data-intro="leaving"] .veil.intro {
   background-image: radial-gradient(circle, rgb(255 255 255 / 0.55) 1px, transparent 1.6px);
   background-size: 4rem 4rem;
   background-position: center;
-  opacity: 0.6;
+  opacity: 0.4;
   pointer-events: none;
+}
+
+/* The ringed floor below the words, going off into the mist at its far edge. */
+.veil-floor {
+  position: absolute;
+  top: 66%;
+  left: 50%;
+  width: max(110vw, 62rem);
+  translate: -50% 0;
+  /* Into the mist at its far edge, and at the sides, where the corners are written. */
+  mask-image: linear-gradient(to bottom, transparent 2%, #000 55%), linear-gradient(to right, transparent 12%, #000 32%, #000 68%, transparent 88%);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+
+.veil-stone {
+  fill: rgb(38 43 54 / 0.4);
+}
+
+.veil-floor line {
+  stroke: rgb(28 32 42 / 0.4);
+}
+
+.veil-ring {
+  fill: none;
+  stroke: rgb(226 233 245 / 0.75);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 5px rgb(205 220 245 / 0.8));
 }
 
 /* Two banks of mist crossing slowly, the way the void's mist drifts behind the pieces. */
@@ -574,8 +607,8 @@ html[data-intro="leaving"] .veil.intro {
   position: absolute;
   inset: -20%;
   background:
-    radial-gradient(ellipse 40% 25% at 30% 40%, rgb(255 255 255 / 0.35), transparent 70%),
-    radial-gradient(ellipse 35% 22% at 70% 65%, rgb(255 255 255 / 0.28), transparent 70%);
+    radial-gradient(ellipse 40% 25% at 30% 40%, rgb(255 255 255 / 0.12), transparent 70%),
+    radial-gradient(ellipse 35% 22% at 70% 65%, rgb(255 255 255 / 0.1), transparent 70%);
   animation: veil-drift 18s ease-in-out infinite alternate;
   pointer-events: none;
 }
@@ -637,7 +670,7 @@ html[data-intro="leaving"] .veil.intro {
   flex-direction: column;
   align-items: center;
   gap: 1.5rem;
-  max-width: 40rem;
+  max-width: 56rem;
 }
 
 .veil-label {
@@ -651,6 +684,7 @@ html[data-intro="leaving"] .veil.intro {
   letter-spacing: 0.08em;
   line-height: 1.05;
   overflow-wrap: anywhere;
+  text-wrap: balance;
   text-shadow: 0 1px 14px rgb(52 60 72 / 0.5);
 }
 
@@ -659,7 +693,8 @@ html[data-intro="leaving"] .veil.intro {
   max-width: 28rem;
   font-size: var(--step-body);
   line-height: 1.6;
-  color: rgb(255 255 255 / 0.9);
+  text-wrap: balance;
+  color: rgb(255 255 255 / 0.95);
   text-shadow: 0 1px 8px rgb(52 60 72 / 0.35);
 }
 
@@ -707,26 +742,11 @@ html[data-intro="leaving"] .veil.intro {
   outline-offset: 3px;
 }
 
-/*
- * A page to read in the same mist (the writing pages): it scrolls, so the mist, the dots and the brackets stay
- * put behind it, and the text turns to dark slate ink, which reads over long paragraphs where white would not.
- */
+/* A page to read in the same mist (the writing pages): it scrolls, so the mist, the dots and the brackets stay put behind it. */
 .veil-page {
-  --fg: #161b22;
-  --fg-soft: #262d37;
-  --fg-muted: #3d4550;
-  --fg-dim: #4c5561;
-  --rule: rgb(22 27 34 / 0.14);
-  --rule-strong: rgb(22 27 34 / 0.28);
-  --surface: #d3d8df;
-  /* Amber darkened for text on the pale mist (about 4.6:1). */
-  --gold: #8a5410;
-  --accent-text: #8a5410;
   position: relative;
   isolation: isolate;
   min-height: 100svh;
-  color: var(--fg);
-  background: radial-gradient(ellipse 90% 80% at 60% 35%, #d7dce3, #9aa2ae) fixed;
 }
 
 .veil-page::before {
@@ -737,7 +757,7 @@ html[data-intro="leaving"] .veil.intro {
   background-image: radial-gradient(circle, rgb(255 255 255 / 0.55) 1px, transparent 1.6px);
   background-size: 4rem 4rem;
   background-position: center;
-  opacity: 0.6;
+  opacity: 0.22;
   pointer-events: none;
 }
 
@@ -760,10 +780,15 @@ html[data-intro="leaving"] .veil.intro {
   color: var(--gold);
 }
 
-/* The veil's buttons on the pale reading page: dark ink instead of white. */
-.veil-page .veil-btn {
-  border-color: var(--rule-strong);
-  color: var(--fg);
+/* Where the column leaves no margin for it, the way back scrolls off with the page instead of lying over the text. */
+@media (max-width: 1180px) {
+  .veil-page > .veil-back {
+    position: absolute;
+  }
+
+  .veil-page > .veil-frame {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -777,6 +802,14 @@ html[data-intro="leaving"] .veil.intro {
   .veil-frame {
     inset: 0.75rem;
   }
+  /* In line with the column it heads. */
+  .veil-page > .veil-back {
+    left: 1.25rem;
+  }
+  /* Gone before the corner's words. */
+  .veil-floor {
+    mask-image: linear-gradient(to bottom, transparent 2%, #000 40%, #000 52%, transparent 68%);
+  }
 }
 
 @keyframes intro-creep {
@@ -784,7 +817,7 @@ html[data-intro="leaving"] .veil.intro {
     transform: scaleX(0);
   }
   to {
-    transform: scaleX(0.85);
+    transform: scaleX(0.92);
   }
 }
 
@@ -793,42 +826,9 @@ html[data-intro="show"] .rise {
   animation-play-state: paused;
 }
 
-/*
- * Film grain: a small noise tile over the whole screen, barely there. It
- * holds still: a moving full-screen layer costs every frame, for little.
- * Above the page and the bar, under dialogs; it never takes the pointer.
- */
-.grain {
-  position: fixed;
-  inset: -6rem;
-  z-index: 45;
-  pointer-events: none;
-  background: url("/noise.png");
-  opacity: 0.07;
-}
-
-/*
- * The page's sheet. Opaque; its grid is set off by the bar's height, which
- * puts it on the same lines as the body's.
- */
 .page-main {
   position: relative;
   z-index: 1;
-  background: var(--surface);
-}
-
-/*
- * The CRT the hero is shown on, over the whole page: scan lines and a vignette, fixed to the screen. Faint, and never in
- * the pointer's way; above the page, under the grain.
- */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 44;
-  pointer-events: none;
-  /* A soft vignette only, as a lens darkens its edges. */
-  background: radial-gradient(ellipse 120% 100% at 50% 50%, transparent 55%, rgb(0 0 0 / 0.38) 100%);
 }
 
 /* A panel turning to face the pointer (Crosshair sets where the pointer is on it, -0.5 to 0.5 each way). */

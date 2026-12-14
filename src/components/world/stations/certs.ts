@@ -30,8 +30,8 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
     const names = parseList(el.dataset.names);
     const count = Math.max(1, Math.min(16, images.length || names.length || n));
 
-    // The pillar, turned a little from square to the reader; everything on it is placed in its space.
-    const wall = new THREE.Matrix4().makeRotationY(0.34).setPosition(phone ? 0 : -0.5, -0.4, -0.35);
+    // The pillar, turned a little from square to the reader (square on a phone, which has no width to spare); everything on it is placed in its space.
+    const wall = new THREE.Matrix4().makeRotationY(phone ? 0 : 0.2).setPosition(0, -0.4, -0.35);
     const { geo: courseGeo, face, W, D } = course(GAP, phone);
     const courses = count + MORE + BELOW;
     const front = new THREE.InstancedBufferAttribute(new Float32Array(courses), 1);
@@ -45,7 +45,7 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
     within.applyMatrix4(wall);
 
     // The parchment behind the picture, showing round it when the picture's shape is not the frame's.
-    const backing = new THREE.InstancedMesh(new THREE.PlaneGeometry(OPEN_W, OPEN_H), new THREE.MeshStandardMaterial({ color: 0xe6d8b8, roughness: 0.9, bumpMap: mats.cloth, bumpScale: 0.5 }), count);
+    const backing = new THREE.InstancedMesh(new THREE.PlaneGeometry(OPEN_W, OPEN_H), new THREE.MeshStandardMaterial({ color: 0xd6d1c4, roughness: 0.9, bumpMap: mats.cloth, bumpScale: 0.5 }), count);
     backing.castShadow = true;
     backing.frustumCulled = false; // the frames travel far from where the instances' bounds were taken
 
@@ -95,13 +95,13 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
         requested[i] = 1;
         const url = images[i];
         if (!url) return;
-        loader.load(url, (tex) => {
+        // No larger than it is ever seen here (the full size is the viewer's), so it is quick to fetch and to send to the card.
+        loader.load(`/_next/image?url=${encodeURIComponent(url)}&w=${phone ? 640 : 1080}&q=75`, (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = 4;
             const mat = pics[i]!.material as THREE.MeshStandardMaterial;
             mat.map?.dispose();
             mat.map = tex;
-            mat.needsUpdate = true;
             const img = tex.image as { width: number; height: number };
             fitTo(i, img.width, img.height);
         });
@@ -191,7 +191,7 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
             pic.visible = true;
             pic.matrix.copy(F).multiply(m.compose(picAt, q.identity(), fit[i]!));
             // The front picture lit; those further off dimmer, as the mist takes them.
-            (pic.material as THREE.MeshStandardMaterial).color.setHex(0xf6ecd8).multiplyScalar(0.62 + 0.38 * f + hl * 0.1);
+            (pic.material as THREE.MeshStandardMaterial).color.setHex(0xe9e6e0).multiplyScalar(0.62 + 0.38 * f + hl * 0.1);
             // The cold edge glow: a shimmer travelling up the pillar, a little on the front frame, full on hover.
             const idle = (Math.sin(v.y * 1.5 - time * 1.2) * 0.5 + 0.5) ** 3 * 0.25;
             giltGlow?.setX(i, idle + f * 0.15 + hl * 1.6);
@@ -222,8 +222,13 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
         dustGeo.attributes.position!.needsUpdate = true;
     };
     layout(0);
+    // The rest of the pictures once the opening is over, so none is fetched while the reader is already looking.
+    const later = setTimeout(() => pics.forEach((_, i) => requested[i] || load(i)), 9000);
 
     return {
+        dispose: () => clearTimeout(later),
+        hovered: () => hovered >= 0,
+        picked: () => hovered,
         group,
         parts: [],
         scrub: (val) => (s = val),

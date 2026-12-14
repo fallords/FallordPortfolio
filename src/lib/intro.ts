@@ -1,31 +1,18 @@
-/** Shorter than this, the intro reads as a flicker rather than an intro. */
-export const INTRO_MIN_MS = 500;
-/** The intro never holds the page past this point, counted from the start of the page load. */
-export const INTRO_MAX_MS = 1500;
-/** How long the intro takes to leave: its words part, the block opens, the sheet is drawn up (globals.css, .intro). */
+/** Shorter than this after the page load began, the intro reads as a flicker rather than an intro. */
+export const INTRO_MIN_MS = 700;
+/** How long the intro takes to thin away (globals.css, .veil.intro). */
 export const INTRO_FADE_MS = 1100;
-/**
- * A page whose HTML took longer than this to arrive is already slow; the
- * intro would only make it slower, so it doesn't play.
- */
-const INTRO_LATE_MS = INTRO_MAX_MS - INTRO_MIN_MS;
-/** If the app hasn't started by now, stop waiting for it (see below). */
-const HYDRATE_MS = 3000;
+/** If the app hasn't started by now it isn't going to: the page shows without it. */
+const HYDRATE_MS = 15000;
 
 /**
- * Runs in <head>, before the first paint. Two jobs.
+ * Runs in <head>, before the first paint.
  *
- * It marks the page `data-js` for as long as JavaScript can be trusted to
- * run it. Anything hidden until a script reveals it (the scroll reveals) is
- * hidden only under that mark, and if the app hasn't started within
- * HYDRATE_MS (a bundle that failed to load, a browser too old for it) the
- * mark comes off and everything simply shows. The app confirms it started
- * by setting `data-hydrated`.
+ * It marks the page `data-js` for as long as JavaScript can be trusted to run it: what waits on a script (the words of
+ * the stage) is hidden only under that mark. And on the home page it puts up the intro, which covers everything until
+ * the 3D world has drawn its first frame (IntroScreen lifts it); the other pages have nothing to wait for.
  *
- * And it owns the intro's life span: whether it plays at all (once per
- * session; not under reduced motion; not when the page is already late;
- * never without JavaScript, since the screen only exists while
- * `data-intro="show"`), and lifting it at INTRO_MAX_MS whatever else happens.
- * IntroScreen lifts it sooner, as soon as the page is actually ready.
+ * If one of the app's files fails to load, or it hasn't started within HYDRATE_MS, both come off and the page shows as
+ * a plain document (world.css). The app confirms it started by setting `data-hydrated`.
  */
-export const BOOT_SCRIPT = `(function(){var d=document.documentElement,now=performance.now();d.dataset.js="";setTimeout(function(){if(!("hydrated" in d.dataset))delete d.dataset.js},${HYDRATE_MS});try{if(sessionStorage.getItem("intro-seen")||matchMedia("(prefers-reduced-motion: reduce)").matches||now>${INTRO_LATE_MS}){d.dataset.intro="skip";return}}catch(e){}d.dataset.intro="show";setTimeout(function(){if(d.dataset.intro!=="show")return;d.dataset.intro="leaving";try{sessionStorage.setItem("intro-seen","1")}catch(e){}setTimeout(function(){d.dataset.intro="done"},${INTRO_FADE_MS})},Math.max(0,${INTRO_MAX_MS}-now))})()`;
+export const BOOT_SCRIPT = `(function(){var d=document.documentElement.dataset;d.js="";d.intro=location.pathname==="/"?"show":"skip";function plain(){if(!("hydrated" in d)){delete d.js;d.intro="done"}}addEventListener("error",function(e){if(e.target&&e.target.tagName==="SCRIPT")plain()},true);setTimeout(plain,${HYDRATE_MS})})()`;

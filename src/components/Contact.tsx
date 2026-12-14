@@ -1,59 +1,54 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { EMAIL, SOCIALS } from "@/lib/site";
 import "./contact.css";
 
 /*
- * The last station of the 3D world (World.tsx), reached by coming down through a portal of stone rings: motes of light
- * standing on a plinth in the mark of one way to reach me, which the arrows round it change (world/stations/contact.ts
- * listens for the "contact-logo" event). The one link is the way in view, under the mark; the words beside it only say
- * what it is for.
+ * The last station of the 3D world (World.tsx), reached by coming down through a portal of stone rings: the ways to
+ * reach me, all in view at once, beside a mark of motes standing on a stone floor. The mark is the envelope until one
+ * of the others is pointed at or focused (world/stations/contact.ts reads each link's data-logo). A touch screen has
+ * nothing to point with: there an arrow either side of the mark changes it, and the row it stands for is lit.
  */
-const WAYS = [{ label: "Email", href: `mailto:${EMAIL}` }, ...SOCIALS];
+const WAYS = [
+    { label: "Email", href: `mailto:${EMAIL}`, at: EMAIL },
+    ...SOCIALS.map((s) => ({ ...s, at: new URL(s.href).pathname.split("/").filter(Boolean).at(-1)! })),
+];
 
 export default function Contact() {
     const [way, setWay] = useState(0);
-    const step = (d: number) => setWay((w) => (w + d + WAYS.length) % WAYS.length);
-    useEffect(() => {
-        window.dispatchEvent(new CustomEvent("contact-logo", { detail: way }));
-    }, [way]);
-    const current = WAYS[way]!;
-    const external = !current.href.startsWith("mailto:");
+    const step = (d: number) => {
+        const next = (way + d + WAYS.length) % WAYS.length;
+        setWay(next);
+        window.dispatchEvent(new CustomEvent("contact-logo", { detail: next }));
+    };
     return (
         <section id="contact" aria-label="Contact" className="w-section shell">
             <div data-world="motes" data-side="right" data-label="Through the gate" className="w-block">
                 <div className="w-text">
                     <p className="w-kicker label">Contact · open to work</p>
                     <h2 className="w-title display mt-4">Let’s build something</h2>
-                    <p className="w-lead">Want to work together, or just ask something? Pick a way below.</p>
+                    <p className="w-lead">Want to work together, or just ask something? Write to me here.</p>
+                    <ul className="contact-ways">
+                        {WAYS.map((w, i) => (
+                            <li key={w.label}>
+                                <a
+                                    href={w.href}
+                                    data-logo={w.label.toLowerCase()}
+                                    data-now={i === way || undefined}
+                                    {...(w.href.startsWith("mailto:") ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+                                >
+                                    <span className="label">{w.label}</span>
+                                    <span className="contact-at">{w.at}</span>
+                                    <span aria-hidden="true">{w.href.startsWith("mailto:") ? "→" : "↗"}</span>
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
-                {/* Round the mark of motes, as igloo's end: an arrow either side, and under it the way in view between its neighbours. */}
-                <div role="group" aria-label="Ways to reach me" className="contact-dial">
-                    <button type="button" aria-label="Previous contact" onClick={() => step(-1)} className="contact-dial-arrow" data-dir="prev">
-                        <span aria-hidden="true" />
-                    </button>
-                    <button type="button" aria-label="Next contact" onClick={() => step(1)} className="contact-dial-arrow" data-dir="next">
-                        <span aria-hidden="true" />
-                    </button>
-                    <div className="contact-dial-names label">
-                        <span aria-hidden="true" className="contact-dial-side">
-                            {WAYS[(way + WAYS.length - 1) % WAYS.length]!.label}
-                        </span>
-                        <a
-                            aria-live="polite"
-                            data-logo={current.label.toLowerCase()}
-                            href={current.href}
-                            {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                            className="contact-dial-current"
-                        >
-                            {current.label}
-                            {external ? " ↗" : ""}
-                        </a>
-                        <span aria-hidden="true" className="contact-dial-side">
-                            {WAYS[(way + 1) % WAYS.length]!.label}
-                        </span>
-                    </div>
+                <div className="contact-turn">
+                    <button type="button" aria-label="Previous logo" onClick={() => step(-1)} data-dir="prev" />
+                    <button type="button" aria-label="Next logo" onClick={() => step(1)} data-dir="next" />
                 </div>
             </div>
         </section>

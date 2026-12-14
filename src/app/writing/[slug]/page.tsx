@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { essaysByYear, type Essay } from "@/content/writing";
+import preview from "@/app/opengraph-image.jpg";
 import ReadingProgress from "@/components/ReadingProgress";
 
 /**
@@ -40,7 +41,7 @@ export async function generateMetadata({
 
     const path = `/writing/${essay.slug}`;
     // Setting openGraph here replaces the root's, image included; restate it.
-    const image = { url: "/opengraph-image", width: 1200, height: 630, alt: "Fadhlan Bani" };
+    const image = { url: preview.src, width: 1200, height: 630, alt: "Fadhlan Bani" };
     return {
         title: `${essay.title} · Fadhlan Bani`,
         description: essay.summary,
@@ -78,7 +79,7 @@ export default async function EssayPage({
     const summary = summaryOf(essay);
 
     return (
-        // The reading page in the veil's mist (globals.css, .veil-page), dark ink on it for the long text.
+        // The reading page in the veil's mist (globals.css, .veil-page).
         <main className="veil-page">
             <span className="veil-mist" aria-hidden="true" />
             <span className="veil-frame" aria-hidden="true" />
@@ -116,7 +117,7 @@ export default async function EssayPage({
 
                     {/* Publication status and identifiers, on one line, the way a preprint carries them. */}
                     {(essay.publishedIn || essay.orcid) && (
-                        <p className="mt-8 text-pretty text-xs leading-relaxed text-[var(--fg-dim)]">
+                        <p className="mt-8 text-pretty text-sm leading-relaxed text-[var(--fg-dim)]">
                             {essay.publishedIn}
                             {essay.publishedIn && essay.orcid && " · "}
                             {essay.orcid && (
@@ -140,7 +141,7 @@ export default async function EssayPage({
                             {summary.label}
                         </h2>
                         {summary.paragraphs.map((paragraph, i) => (
-                            <p key={i} className="mb-7 font-sans text-[1.0625rem] leading-[1.8] text-[var(--fg-soft)] md:text-[1.125rem]">
+                            <p key={i} className="mb-7 font-sans text-[1.125rem] leading-[1.75] text-pretty text-[var(--fg-soft)] md:text-[1.25rem]">
                                 {paragraph}
                             </p>
                         ))}

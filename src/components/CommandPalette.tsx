@@ -4,15 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { EMAIL, SOCIALS } from "@/lib/site";
 import inertOthers from "@/lib/inertOthers";
-import { TOGGLE_GRID_EVENT } from "./GridOverlay";
-
-export const OPEN_PALETTE_EVENT = "open-palette";
 
 type Command = { group: string; label: string; hint?: string; run: () => void | "keep-open" };
 
 /**
  * ⌘K / Ctrl+K (or "/") opens a keyboard-first menu of everything the site
- * can do: jump to a section, copy the email, open a profile, show the grid.
+ * can do: jump to a section, copy the email, open a profile.
  *
  * It is a combobox, not a pile of divs: focus stays in the input, the
  * highlighted row is announced through aria-activedescendant, and ↑ ↓ ↵ esc
@@ -36,12 +33,16 @@ export default function CommandPalette() {
     };
 
     const commands = useMemo<Command[]>(() => {
-        // No `behavior` on the scrolls: the CSS decides, and turns smoothing off under reduced motion.
         const go = (id: string) => () => {
-            if (pathname === "/") document.getElementById(id)?.scrollIntoView();
-            else router.push(`/#${id}`);
+            if (pathname !== "/") return router.push(`/#${id}`);
+            // As a click on a link: the stage (World.tsx) flies there, and on the plain page the browser scrolls.
+            const a = Object.assign(document.createElement("a"), { href: `#${id}` });
+            document.body.append(a);
+            a.click();
+            a.remove();
         };
         return [
+            { group: "Go to", label: "The keep", run: go("top") },
             { group: "Go to", label: "Work", run: go("work") },
             { group: "Go to", label: "Experience", run: go("experience") },
             { group: "Go to", label: "What I do", run: go("about") },
@@ -67,8 +68,6 @@ export default function CommandPalette() {
                 hint: "↗",
                 run: () => void window.open(s.href, "_blank", "noopener,noreferrer"),
             })),
-            { group: "View", label: "Toggle layout grid", hint: "G", run: () => void window.dispatchEvent(new Event(TOGGLE_GRID_EVENT)) },
-            { group: "View", label: "Back to top", run: () => window.scrollTo({ top: 0 }) },
         ];
     }, [pathname, router, copied]);
 
@@ -89,12 +88,9 @@ export default function CommandPalette() {
                 setOpen(true);
             }
         };
-        const onOpen = () => setOpen(true);
         window.addEventListener("keydown", onKey);
-        window.addEventListener(OPEN_PALETTE_EVENT, onOpen);
         return () => {
             window.removeEventListener("keydown", onKey);
-            window.removeEventListener(OPEN_PALETTE_EVENT, onOpen);
         };
     }, [open]);
 
@@ -145,7 +141,7 @@ export default function CommandPalette() {
     let lastGroup = "";
 
     return (
-        <div ref={rootRef} className="fixed inset-0 z-[70] flex items-start justify-center bg-[var(--surface)]/70 px-4 pt-[18vh] backdrop-blur-sm" onClick={close}>
+        <div ref={rootRef} className="fixed inset-0 z-[99] flex items-start justify-center bg-[var(--surface)]/70 px-4 pt-[18vh] backdrop-blur-sm" onClick={close}>
             <div
                 role="dialog"
                 aria-modal="true"

@@ -3,7 +3,6 @@ import { Cinzel, EB_Garamond } from "next/font/google";
 import "./globals.css";
 import "@/components/motion/motion.css";
 import { SITE_URL } from "@/lib/site";
-import Header from "@/components/Header";
 import CommandPalette from "@/components/CommandPalette";
 import IntroScreen from "@/components/IntroScreen";
 import PageLoading from "@/components/PageLoading";
@@ -28,7 +27,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#050505",
+  themeColor: "#747a8a",
 };
 
 const TITLE = "Fadhlan Bani · Developer & designer";
@@ -73,7 +72,6 @@ export default function RootLayout({
         className={`${text.variable} ${carved.variable} font-sans antialiased`}
       >
         <IntroScreen />
-        <Header />
         <ErrorBoundary>
           <PageLoading />
         </ErrorBoundary>
@@ -82,8 +80,6 @@ export default function RootLayout({
         <ErrorBoundary>
           <CommandPalette />
         </ErrorBoundary>
-        {/* Film grain over everything, the texture of the reference's renders (globals.css, .grain). */}
-        <div aria-hidden="true" className="grain" />
       </body>
     </html>
   );

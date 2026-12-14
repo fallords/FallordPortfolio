@@ -17,7 +17,7 @@ import { emblemMaterials, plusMaterial, numeralTexture, clothTexture } from "./e
  */
 
 // Deep, desaturated heraldic tones that still read against the pale mist: oxblood, forest, slate blue, ochre.
-const CLOTH = [0x4a1d1c, 0x1f3a2b, 0x283550, 0x7a5a26];
+const CLOTH = [0x4a1d1c, 0x1f3a2b, 0x283550, 0x5f4e34];
 const H = 2.0; // the longest column of cloth
 const NOTCH = 0.34; // how deep the swallow tail is cut
 const SX = 10;

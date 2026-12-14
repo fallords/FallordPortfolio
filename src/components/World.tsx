@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { reportPortraitProgress } from "@/lib/portraitProgress";
+import { setWorldReady } from "@/lib/portraitProgress";
 import { decode } from "./motion/textfx";
 import { castle, moor } from "./world/stations/hero";
 import { SKY_HIGH, SKY_LOW } from "./world/stations/hero-extra";
@@ -15,10 +16,10 @@ import { banners } from "./world/stations/experience";
 import { circle } from "./world/stations/about";
 import { seals } from "./world/stations/certs";
 import { tome } from "./world/stations/writing";
-import { MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
+import { ARRIVE, MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
 import { CutPass, voidBackground } from "./world/post";
 import { drift } from "./world/drift";
-import { CHOREO, GAP, NEAR, FLOOR, MIST, VOID, hash, noiseTexture, softTexture, Mats, BOX, Built, clamp01 } from "./world/kit";
+import { CHOREO, GAP, NEAR, FLOOR, MIST, VOID, hash, smooth, noiseTexture, softTexture, Mats, BOX, Built, clamp01 } from "./world/kit";
 import "./world.css";
 
 /*
@@ -50,7 +51,7 @@ function stationOf(el: HTMLElement, mats: Mats, phone: boolean): Built {
     if (kind === "banners") return banners(mats, n, phone);
     if (kind === "runes") return circle(mats, phone);
     if (kind === "seals") return seals(mats, n, el, phone);
-    if (kind === "tome") return tome(mats, seed);
+    if (kind === "tome") return tome(mats, seed, el, phone);
     if (kind === "motes") return motes(mats, phone);
     return emblem(mats);
 }
@@ -155,6 +156,7 @@ export default function World() {
     const hud = useRef<HTMLDivElement>(null);
     const sound = useRef<Sound | null>(null);
     const [soundOn, setSoundOn] = useState(false);
+    const [dead, setDead] = useState(false);
     const soundOnRef = useRef(false);
 
     const toggleSound = () => {
@@ -181,14 +183,17 @@ export default function World() {
         const host = ref.current;
         const overlay = hud.current;
         if (!host || !overlay) return;
-        let renderer: THREE.WebGLRenderer;
-        try {
-            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-        } catch {
-            document.documentElement.setAttribute("data-flat", "");
-            reportPortraitProgress(1);
-            return;
-        }
+        // Phones and tablets get the lighter world (see LIGHT).
+        const phone = window.matchMedia(LIGHT).matches;
+        // Smoothed edges only where the scene is drawn straight to the screen: behind the post passes they cost and do nothing.
+        // Throws where there is no WebGL; the boundary round the world then shows the plain page (WorldFailed).
+        const renderer = new THREE.WebGLRenderer({ antialias: phone, powerPreference: "high-performance" });
+        // The card taken away (the driver restarted, the laptop slept): three.js draws on if it is given back. If not, the plain page.
+        let lost: ReturnType<typeof setTimeout>;
+        const onLost = () => (lost = setTimeout(() => setDead(true), 4000));
+        const onRestored = () => clearTimeout(lost);
+        renderer.domElement.addEventListener("webglcontextlost", onLost);
+        renderer.domElement.addEventListener("webglcontextrestored", onRestored);
         // The mist's own colour behind everything: what the crystal relics' transmission sees through the ice where
         // nothing opaque stands behind them, so they read pale, not dark.
         renderer.setClearColor(MIST);
@@ -196,11 +201,13 @@ export default function World() {
         // From here the page no longer scrolls: it is a stage, and the wheel, a swipe or the keys move along the path.
         root.setAttribute("data-stage", "");
         window.scrollTo(0, 0);
-        // Phones and tablets get the lighter world (see LIGHT).
-        const phone = window.matchMedia(LIGHT).matches;
         const still = window.matchMedia("(prefers-reduced-motion: reduce)");
         // A phone's screen is dense: drawn at 1:1 it looks soft. 1.5 is sharp, and the quality step brings it down if slow.
-        let dpr = Math.min(window.devicePixelRatio, 1.5);
+        // Graphics built into the processor stop at 1.25 (a laptop scaled to 125% at its own pixels) and have coarser shadows.
+        const gl = renderer.getContext();
+        const card = gl.getExtension("WEBGL_debug_renderer_info");
+        const weak = !phone && !!card && /intel|radeon(\(tm\)| \(tm\))? (\w+ )?graphics/i.test(String(gl.getParameter(card.UNMASKED_RENDERER_WEBGL)));
+        let dpr = Math.min(window.devicePixelRatio, weak ? 1.25 : 1.5);
         renderer.setPixelRatio(dpr);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         // Held down: the mist stays pale, the pieces in it read darker and more solid against it.
@@ -237,9 +244,9 @@ export default function World() {
         pmrem.dispose();
         const rim = new THREE.DirectionalLight(0xc4d4ff, 1.3);
         scene.add(rim, rim.target);
-        const sun = new THREE.DirectionalLight(0xfff0de, 3.6);
+        const sun = new THREE.DirectionalLight(0xfff0de, 3.6) /* set for each station by sunAt */;
         sun.castShadow = !phone;
-        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.mapSize.setScalar(weak ? 1024 : 2048);
         sun.shadow.camera.left = sun.shadow.camera.bottom = -5;
         sun.shadow.camera.right = sun.shadow.camera.top = 5;
         sun.shadow.camera.near = 1;
@@ -285,7 +292,8 @@ export default function World() {
             on.sort((a, b) => a.userData.far - b.userData.far);
             pool.forEach((p, i) => {
                 const l = on[i];
-                p.intensity = l ? l.intensity : 0;
+                // Dimmed with distance, so one that gives its place up to a nearer one is already dark.
+                p.intensity = l ? l.intensity * clamp01((18 - Math.sqrt(l.userData.far)) / 5) : 0;
                 if (!l) return;
                 p.color.copy(l.color);
                 p.distance = l.distance;
@@ -294,7 +302,10 @@ export default function World() {
         };
         const length = N * GAP;
         const land = moor(phone, windMap, mats);
-        scene.add(land);
+        // The moor, its fog and its snow: drawn only over the keep. The stations after it float far above them.
+        const ground = new THREE.Group();
+        ground.add(land);
+        scene.add(ground);
         const sky = skyDome();
         scene.add(sky);
         // Past the keep the sky and the moor give way to igloo's void: drifting mist and twinkling dots.
@@ -305,7 +316,7 @@ export default function World() {
         const setVoid = (on: boolean) => {
             voidBg.group.visible = on;
             sky.visible = !on;
-            land.visible = !on;
+            ground.visible = !on;
         };
         // The camera of the station being left (camera) and of the one arriving (camB), for the cut between them.
         const camB = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
@@ -313,24 +324,24 @@ export default function World() {
         // Low banks of fog drifting across the path.
         const banks: { s: THREE.Sprite; v: number; x0: number }[] = [];
         for (let i = 0; i < (phone ? 12 : 60); i++) {
-            const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xffffff, transparent: true, opacity: 0.08 + hash(i, 1) * 0.08, depthWrite: false }));
+            const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xb4bbcc, transparent: true, opacity: 0.08 + hash(i, 1) * 0.08, depthWrite: false }));
             const x0 = (hash(i, 2) - 0.5) * 30;
             b.position.set(x0, FLOOR + 0.3 + hash(i, 3) * 1.4, NEAR - hash(i, 4) * (length + 10));
             b.scale.set(8 + hash(i, 5) * 8, 2.5 + hash(i, 6) * 2, 1);
-            scene.add(b);
+            ground.add(b);
             banks.push({ s: b, v: 0.15 + hash(i, 7) * 0.25, x0 });
         }
 
-        // From the banners on to the first tome the camera flies, one curve from each station to the next, instead of
-        // cutting (see flyOver): from the banners over the gap to the stone circle through thin mist, and from the
-        // archive on to the writing and from one paper to the next through loose leaves of parchment, so each move is
-        // felt as travel.
+        // From the last project on to the last piece of writing the camera flies, one curve from each station to the next,
+        // instead of cutting (see flyOver): through thin mist, and from the archive on to the writing and from one piece
+        // to the next through loose leaves of parchment, so each move is felt as travel.
         type Glide = { k: number; way: ReturnType<typeof drift>; placed: boolean; banners: boolean };
         const glides: Glide[] = [];
         blocks.forEach((b, i) => {
             const pair = `${b.dataset.world}>${blocks[i + 1]?.dataset.world}`;
-            if (pair !== "banners>runes" && pair !== "seals>tome" && pair !== "tome>tome") return;
-            const way = drift(mats, phone, pair !== "banners>runes");
+            const pages = pair === "seals>tome" || pair === "tome>tome";
+            if (!pages && pair !== "relic>banners" && pair !== "banners>runes" && pair !== "runes>seals") return;
+            const way = drift(mats, phone, pages);
             scene.add(way.group);
             glides.push({ k: i, way, placed: false, banners: pair === "banners>runes" });
         });
@@ -342,11 +353,13 @@ export default function World() {
         for (let i = 0; i < count; i++) flakes.set([(Math.random() - 0.5) * 24, FLOOR + Math.random() * 9, NEAR + 4 - Math.random() * (length + 20)], i * 3);
         const flakeGeo = new THREE.BufferGeometry();
         flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
-        scene.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
+        ground.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
 
         /** Points the sun at a station, so its shadows fall there; or `t` of the way on to station `k2`. */
         const sunP = new THREE.Vector3();
         const sunQ = new THREE.Vector3();
+        const SUN = new THREE.Color(0xfff0de);
+        const SNOW_SUN = new THREE.Color(0xdfe4f6);
         const sunAt = (k: number, k2 = k, t = 0) => {
             const st = stations[Math.max(0, Math.min(N - 1, k))];
             const st2 = stations[Math.max(0, Math.min(N - 1, k2))];
@@ -362,6 +375,10 @@ export default function World() {
             rim.target.position.copy(sun.target.position);
             rim.position.set(p.x + 6, p.y + 5, p.z - 8);
             rim.target.updateMatrixWorld();
+            // Over the keep's snow the sun is held down and cooled, so the snow lies grey-blue, as igloo's, not white.
+            const snow = (k <= 0 ? 1 - t : 0) + (k2 <= 0 ? t : 0);
+            sun.intensity = 3.6 - 1.7 * snow;
+            sun.color.copy(SUN).lerp(SNOW_SUN, snow);
         };
         let sunFor = -1; // how far the sun has gone from `from` to `next` during a flight with one camera, -1 when the cut decides
         let from = 0;
@@ -370,20 +387,16 @@ export default function World() {
         let cut: CutPass | null = null;
         if (!phone) {
             composer = new EffectComposer(renderer);
+            // The buffer the scene itself is drawn into (the cut's, always this one): its edges smoothed. Not on graphics
+            // built into the processor: there it took a third of the frame, better spent on a sharper picture.
+            composer.renderTarget1.samples = weak ? 0 : 4;
+            // The other only ever holds the finished picture, on its way to the last pass.
+            composer.renderTarget2.texture.type = THREE.UnsignedByteType;
             cut = new CutPass(scene, camera, camB, stoneBump, (which) => {
                 // During a change each view shows only its own station, so the next one never hangs behind the first.
                 if (cut && cut.progress > 0 && cut.progress < 1 && next !== from) {
                     stations[from]!.group.visible = !which;
                     stations[next]!.group.visible = !!which;
-                    // Cutting to the banners, the circle and the mist beyond them are already there in the new view.
-                    const coming = glideOf(next);
-                    if (coming) {
-                        stations[next + 1]!.group.visible = !!which;
-                        coming.way.group.visible = !!which;
-                    }
-                    // And cutting on from the end of a flight, what hung along it stays in the old view only.
-                    const gone = glideOf(from - 1);
-                    if (gone) gone.way.group.visible = !which;
                 }
                 if (sunFor >= 0) sunAt(from, next, sunFor);
                 else sunAt(which ? next : from);
@@ -393,16 +406,33 @@ export default function World() {
                 lightUp(which ? camB : camera);
             });
             composer.addPass(cut);
-            composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.7, 0.92));
+            const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.7, 0.92);
+            // Worked out at half its usual size: a glow this soft looks the same.
+            const size = bloom.setSize.bind(bloom);
+            bloom.setSize = (bw, bh) => size(bw / 2, bh / 2);
+            composer.addPass(bloom);
+            // Half the memory to move for every point, which is what built-in graphics are short of.
+            if (weak)
+                for (const rt of [composer.renderTarget1, cut.rtA, cut.rtB, bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical]) {
+                    rt.texture.format = THREE.RGBFormat;
+                    rt.texture.type = THREE.UnsignedInt101111Type;
+                }
             composer.addPass(new OutputPass());
+            // Last, on the finished picture: smooths what the buffer above cannot, bright edges and the cut between two views.
+            const smooth = new FXAAPass();
+            smooth.needsSwap = false; // or the two buffers would trade places every frame
+            composer.addPass(smooth);
         }
 
         // Everything made ready while the reader is still at the top: each station's materials compiled and its pictures
         // sent to the card, a little at a time, so none of it happens the moment the station first comes into view. Run
         // again whenever models or pictures have finished loading; what is ready already costs next to nothing.
         let warming = 0;
+        // From when the frame rate is read (adapt): not while things are being loaded and built, which is slow on any card.
+        let since = performance.now() + 20000;
         const warm = async () => {
             const run = ++warming;
+            since = performance.now() + 20000;
             for (const st of stations) {
                 // Compiled for what it will be drawn into: the post passes' buffer, or a phone's screen itself.
                 renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
@@ -412,7 +442,7 @@ export default function World() {
                 const maps = new Set<THREE.Texture>();
                 st.group.traverse((o) => {
                     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-                    if (m) for (const v of Object.values(m)) if (v instanceof THREE.Texture && v.image) maps.add(v);
+                    if (m) for (const v of [...Object.values(m), m.userData.back]) if (v instanceof THREE.Texture && v.image) maps.add(v);
                 });
                 for (const t of maps) {
                     if (run !== warming) return;
@@ -421,6 +451,7 @@ export default function World() {
                 }
                 if (run !== warming) return;
             }
+            since = performance.now() + 2000;
         };
         THREE.DefaultLoadingManager.onLoad = () => void warm();
 
@@ -465,13 +496,15 @@ export default function World() {
             camera.aspect = camB.aspect = w / h;
             camera.updateProjectionMatrix();
             camB.updateProjectionMatrix();
-            renderer.getDrawingBufferSize(sky.material.uniforms.uRes!.value);
+            const px = renderer.getDrawingBufferSize(sky.material.uniforms.uRes!.value as THREE.Vector2);
+            voidBg.setSize(px.x, px.y);
             voidBg.uniforms.uAspect.value = w / h;
             const half = Math.tan((camera.fov * Math.PI) / 360) * NEAR * camera.aspect;
             stations.forEach((st) => {
                 const side = st.el.dataset.side === "left" ? -1 : st.el.dataset.side === "right" ? 1 : 0;
-                // A relic is seen close, so it sits nearer the middle than the other pieces do.
-                st.x = wide ? side * half * (st.el.dataset.world === "relic" ? 0.3 : 0.45) : 0;
+                // What is seen close sits nearer the middle than the other pieces do.
+                const kind = st.el.dataset.world;
+                st.x = wide ? side * half * (kind === "relic" ? 0.3 : kind === "seals" || kind === "tome" ? 0.17 : 0.45) : 0;
                 // On a phone the words sit low: the object stands in the upper part of the screen.
                 // (Not the keep: it stands on the moor, and scaled down its snow would float above the ground.)
                 st.base = wide || !st.k ? 1 : 0.72;
@@ -597,6 +630,12 @@ export default function World() {
         const overPiece = () => {
             const st = stations[act];
             if (!st) return false;
+            // A finger has no place until it presses: the piece is told of it only now.
+            if (phone && st.point) {
+                ray.setFromCamera(ndc, camera);
+                st.group.updateMatrixWorld();
+                st.point(localRay.copy(ray.ray).applyMatrix4(inv.copy(st.group.matrixWorld).invert()));
+            }
             const sc = st.base;
             sphere.center.set(st.group.position.x, st.group.position.y + (FLOOR + 1.3) * sc, st.group.position.z);
             sphere.radius = 2.1 * sc;
@@ -646,8 +685,13 @@ export default function World() {
             const tap = drag.moved < 8 && performance.now() - drag.t0 < 500;
             drag = null;
             ndc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
-            // A press on the piece opens it, as igloo's pieces do.
-            if (tap && overPiece()) blocks[act]?.querySelector<HTMLButtonElement>(".explore-open")?.click();
+            // A press on the piece opens it, as igloo's pieces do; on one certificate of many, that one.
+            if (tap && overPiece()) {
+                const i = stations[act]!.picked?.() ?? -1;
+                const way = i >= 0 ? blocks[act]!.querySelectorAll<HTMLElement>("[data-pick]")[i] : blocks[act]!.querySelector<HTMLElement>("[data-press]");
+                way?.click();
+            }
+            if (phone) stations[act]?.point?.(null);
         };
 
         // A link from elsewhere (or the back button) to a part of this page.
@@ -708,15 +752,17 @@ export default function World() {
             relic: { x: 0, y: 0.35, z: 6.2, ty: -0.15, roll: 0.02 },
             banners: { x: 0, y: 1.6, z: 7.5, ty: 0.6, roll: 0 },
             runes: { x: 0.5, y: 6.5, z: 5.5, ty: -1.4, roll: 0 },
-            seals: { x: 1.4, y: 1.0, z: 6.2, ty: -0.4, roll: 0 },
-            tome: { x: -2, y: 3.2, z: 4.8, ty: -0.2, roll: 0.02 },
+            seals: { x: 0, y: -0.1, z: 3.5, ty: -0.4, roll: 0 },
+            tome: { x: 0, y: 1.75, z: 2.3, ty: -0.35, roll: 0 },
             motes: { x: 0, y: 1.2, z: 8, ty: 0.4, roll: 0 },
         };
         const viewOf = (k: number) => {
             const v = VIEWS[blocks[k]?.dataset.world ?? ""] ?? { x: 0, y: 3, z: NEAR, ty: -0.7, roll: 0 };
             // A phone's screen is tall and narrow: the camera stands further back and nearer the middle, so the piece
             // is seen whole in the upper half, above the words.
-            return w < 900 ? { ...v, x: v.x * 0.35, y: v.y * 1.15, z: v.z * 1.6, ty: v.ty - 0.3 } : v;
+            // The book lies low on its desk: looked at a little higher up, it comes down from under the header.
+            const down = blocks[k]?.dataset.world === "tome" ? -0.17 : 0.3;
+            return w < 900 ? { ...v, x: v.x * 0.35, y: v.y * 1.15, z: v.z * 1.6, ty: v.ty - down } : v;
         };
         const corner = overlay.querySelector<HTMLElement>("[data-corner]")!;
         const counter = overlay.querySelector<HTMLElement>("[data-count]")!;
@@ -744,9 +790,8 @@ export default function World() {
             counter.innerText = `${ROMAN[k] ?? k + 1} / ${ROMAN[N - 1] ?? N}`;
             decode(corner, 2400, 0.4);
             decode(counter, 2400, 0.4);
-            // The frame's link for the part in view is marked (the certificates belong under the crafts).
-            const id = el.closest("section[id]")?.id;
-            const own = id === "certificates" ? "about" : id;
+            // The frame's link for the part in view is marked.
+            const own = el.closest("section[id]")?.id;
             document.querySelectorAll<HTMLAnchorElement>(".hud-nav a").forEach((link) => {
                 if (link.hash === `#${own}`) link.setAttribute("aria-current", "location");
                 else link.removeAttribute("aria-current");
@@ -754,28 +799,36 @@ export default function World() {
         };
 
         let frame = 0;
+        let shadowTurn = 0;
         let last = 0;
         let time = 0;
-        // Quality that follows the machine: every second the frame rate is read, and below 45 frames a second the
-        // shadows get coarser, then the resolution steps down to 1:1 (never lower). The shadows stay: to switch them off would
+        // Quality that follows the machine: every second the frame rate is read, and while it is below 55 the
+        // shadows get coarser, then the resolution steps down. The shadows stay: to switch them off would
         // compile every material anew.
         let frames = 0;
-        let since = performance.now() + 4000; // not during the opening, when everything is being built
+        let spent = 0;
+        let slow = 0;
         const adapt = (now: number) => {
-            frames++;
-            if (now - since < 1000) return;
-            const fps = (frames * 1000) / (now - since);
-            frames = 0;
-            since = now;
-            if (fps >= 45 || document.hidden) return;
-            // Sharpness first: on a slow machine the shadows' detail goes, then the resolution, but never below 1:1.
+            // A single stall (something being fetched or compiled) says nothing about how fast the card draws.
+            const gap = now - last;
+            if (gap < 80) {
+                frames++;
+                spent += gap;
+            }
+            if (spent < 1000) return;
+            const fps = (frames * 1000) / spent;
+            frames = spent = 0;
+            // Two slow seconds in a row, so a passing one does not blur the picture for good.
+            slow = fps < 55 && !document.hidden ? slow + 1 : 0;
+            if (slow < 2) return;
+            slow = 0;
+            // Sharpness first: on a slow machine the shadows' detail goes, then the resolution.
             if (sun.shadow.mapSize.x > 1024) {
                 sun.shadow.mapSize.set(1024, 1024);
                 sun.shadow.map?.dispose();
                 sun.shadow.map = null;
-            } else if (dpr > (phone ? 0.7 : 1)) {
-                // A phone may go below 1:1 (its pixels are small); a desktop never does.
-                dpr = Math.max(phone ? 0.7 : 1, dpr - 0.15);
+            } else if (dpr > 0.75) {
+                dpr = Math.max(0.75, dpr - 0.125);
                 renderer.setPixelRatio(dpr);
                 composer?.setPixelRatio(dpr);
                 measure();
@@ -784,7 +837,6 @@ export default function World() {
         const loop = (now: number) => {
             frame = requestAnimationFrame(loop);
             if (now > since) adapt(now);
-            else frames = 0;
             const dt = Math.min(0.05, last ? (now - last) / 1000 : 0);
             last = now;
             const moving = !still.matches;
@@ -876,11 +928,13 @@ export default function World() {
                 const mw = end.group.matrixWorld;
                 pl.copy(MARK_CENTRE).applyMatrix4(mw);
                 // At rest: straight before the mark and a little above it. On a phone the words fill the lower half:
-                // the camera stands farther back and lower, so the mark is seen up in the top half.
+                // the camera stands farther back, so the mark is seen up in the top half.
                 // No turn once there: the reader should end square on the mark, however far they scroll.
                 const narrow = w < 900;
-                pa.set(0, narrow ? -1 : 0.55, narrow ? 10 : 7.6).add(pl);
-                ahead.set(0, narrow ? -1.9 : -0.15, 0).add(pl);
+                // Nearly level, as igloo's: the slate mark stands against the pale mist, the floor below it; on a wide
+                // screen a little to its left, clear of the words.
+                pa.set(narrow ? 0 : -0.9, narrow ? 1.6 : 1.1, narrow ? 10 : 7.6).add(pl);
+                ahead.set(narrow ? 0 : -0.9, narrow ? -1.9 : -0.2, 0).add(pl);
                 if (u <= 0) {
                     pose(camera, N - 2, 0, sNow);
                 } else {
@@ -890,7 +944,6 @@ export default function World() {
                     startQ.copy(camera.quaternion);
                     const k = flight.points;
                     k[0]!.copy(camera.position);
-                    p0.set(0, 0, -8).applyQuaternion(camera.quaternion).add(camera.position);
                     // Up and over to stand high above the top gate, then straight down through the centres of all three
                     // to just over the plinth, then down and round to stand before the mark.
                     k[1]!.copy(PORTALS[0]!).applyMatrix4(mw);
@@ -901,21 +954,18 @@ export default function World() {
                     k[5]!.applyMatrix4(mw);
                     k[5]!.z += 0.6;
                     k[6]!.copy(pa);
-                    // Where along the curve (its 6 spans) for each share of the flight.
-                    const keys = [0, 0.14, 0.32, 0.5, 0.68, 0.84, 1];
+                    // Where along the curve (its 6 spans) for each share of the flight: a long first one, to turn down slowly.
+                    const keys = [0, 0.3, 0.45, 0.58, 0.71, 0.85, 1];
                     let n = 0;
                     while (n < 5 && u > keys[n + 1]!) n++;
                     const v = clamp01((u - keys[n]!) / (keys[n + 1]! - keys[n]!));
                     flight.getPoint((n + v) / 6, camPos);
-                    // Where the eyes are: on what was ahead, then straight down the drop through the gates onto the
-                    // plinth far below, then onto the mark.
+                    // Where the eyes are: straight down the drop through the gates onto the plinth far below, then onto the mark.
                     const ease = (x: number) => x * x * (3 - 2 * x);
                     b2.copy(MARK_CENTRE);
                     b2.y -= 1.8; // the plinth, from above
                     b2.applyMatrix4(mw);
-                    if (u < 0.14) lookAt.copy(p0).lerp(b2, ease(u / 0.14));
-                    else if (u < 0.84) lookAt.copy(b2);
-                    else lookAt.copy(b2).lerp(ahead, ease((u - 0.84) / 0.16));
+                    lookAt.copy(b2).lerp(ahead, ease(clamp01((u - 0.82) / 0.18)));
                     camera.position.copy(camPos);
                     camera.position.x += camX * 0.4;
                     camera.position.y += camY * 0.3 * clamp01((u - 0.9) / 0.1);
@@ -925,17 +975,19 @@ export default function World() {
                     camera.up.set(0, 1 - down, -down).normalize();
                     camera.lookAt(lookAt);
                     camera.up.set(0, 1, 0);
-                    // The station's view carries the scroll's lean and its own tilt, which the flight does not: over the
-                    // first part of the way the camera eases out of that view, so it never jumps as the flight begins.
-                    const lead = ease(clamp01(u / 0.12));
+                    // Over the first part of the way the camera eases out of the station's own view and turns evenly from the
+                    // book to the drop, while the first gate comes out of the mist below it.
+                    const lead = ease(clamp01(u / 0.34));
                     if (lead < 1) {
                         camera.position.lerpVectors(startP, camera.position, lead);
-                        camera.quaternion.slerpQuaternions(startQ, camera.quaternion, lead);
+                        // (Not slerpQuaternions: it writes its first view over the second when that is the camera's own.)
+                        camera.quaternion.slerp(startQ, 1 - lead);
                     }
                     camera.updateMatrixWorld();
                 }
-                // The floor and the motes come up as the camera turns to look down on them through the gates.
-                return u <= 0 ? 0 : clamp01((u - 0.06) / 0.12);
+                // The gates, then the floor and the motes under them, come up as the camera turns to look down on them.
+                ARRIVE.value = THREE.MathUtils.smoothstep(u, 0.03, 0.3);
+                return THREE.MathUtils.smoothstep(u, 0.12, 0.42);
             };
             /**
              * From one station to the next, one camera on one curve instead of the cut, `u` 0..1 along it. From the
@@ -944,8 +996,8 @@ export default function World() {
              * the piece left behind to the next one. Either way it settles into the next station's own view.
              */
             const flyOver = (u: number, sNow: number, gl: Glide) => {
-                const a = stations[from]!.group.position;
-                const b = stations[next]!.group.position;
+                const a = stations[from]!.home;
+                const b = stations[next]!.home;
                 pose(camB, next, 0);
                 pose(camera, from, 0, sNow);
                 p0.set(0, 0, -8).applyQuaternion(camera.quaternion).add(camera.position);
@@ -1028,13 +1080,14 @@ export default function World() {
                     pts[0]!.copy(scout.position);
                     pose(scout, gl.k + 1, 0);
                     pts[5]!.copy(scout.position);
-                    if (gl.banners) overWay(stations[gl.k]!.group.position, stations[gl.k + 1]!.group.position, pts);
+                    if (gl.banners) overWay(stations[gl.k]!.home, stations[gl.k + 1]!.home, pts);
                     else arcWay(pts);
-                    gl.way.place(stations[gl.k]!.group.position, stations[gl.k + 1]!.group.position, new THREE.CatmullRomCurve3(pts).getSpacedPoints(40));
+                    gl.way.place(stations[gl.k]!.home, stations[gl.k + 1]!.home, new THREE.CatmullRomCurve3(pts).getSpacedPoints(40));
                     gl.placed = true;
                 }
                 gl.way.tick(time);
             }
+            if (!flying && !atEnd) ARRIVE.value = 0;
             if (!gliding && glide) {
                 glide = null;
                 camera.fov = 40;
@@ -1053,10 +1106,12 @@ export default function World() {
             } else if (flying) {
                 if (cut) cut.progress = 0;
                 THROUGH.value = flyPortal(tp, s);
+                // The light goes down with the camera, while it is between the two.
+                sunFor = clamp01((tp - 0.15) / 0.35);
                 now0 = tp >= 0.9 ? N - 1 : from;
                 if (!cut) {
                     setVoid(true);
-                    sunAt(N - 1);
+                    sunAt(from, next, sunFor);
                 }
             } else if (atEnd && cut) {
                 // From the end round to the keep: the same cut as between any two, the end's camera drawing back.
@@ -1104,7 +1159,7 @@ export default function World() {
             // The ground comes in from under the keep once the keep has formed.
             const keepT = stations[0] && stations[0].since >= 0 ? (moving ? time - stations[0].since : 99) : 0;
             (land.userData.reveal as THREE.IUniform).value = keepT < 3.0 ? 0 : keepT > 8.0 ? 999 : keepT < 6.0 ? ((keepT - 3.0) / 3.0) * 40 : 40 + (keepT - 6.0) * 22;
-            if (land.visible) land.userData.tick(time, keepT);
+            if (ground.visible) land.userData.tick(time, keepT);
 
             ray.setFromCamera(ndc, cut && cut.progress >= 0.5 ? camB : camera);
             const over = !drag && act !== 0 && movedAt > 0 && overPiece();
@@ -1131,9 +1186,10 @@ export default function World() {
 
             stations.forEach((st) => {
                 // Only the station in view is drawn, and the next one while the change to it runs.
-                // The end's gates hang in the mist already from the last writing station on, and the stone circle from the
-                // banners on, so nothing pops in.
-                const early = (st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes") || (st.k === from + 1 && !!glideOf(from));
+                // Where the camera will fly on to the next one, that one is there before it leaves, so nothing pops in: the
+                // end's gates coming out of the mist, any other risen from below (see rise).
+                const coming = st.k === from + 1 && !!glideOf(from);
+                const early = (st.k === N - 1 && from === N - 2 && st.el.dataset.world === "motes") || coming;
                 st.group.visible = st.k === from || (st.k === next && (changing > 0.001 || early));
                 if (!st.group.visible) return;
                 if (st.since < 0) st.since = time;
@@ -1147,6 +1203,8 @@ export default function World() {
                 st.group.rotation.y = 0;
                 // The rolling projects: the one being left rolls up and out, the next rolls up into its place.
                 st.group.position.copy(st.home);
+                // It comes up out of the mist behind the one in view as the reader scrolls through that one.
+                if (coming) st.group.position.y -= (1 - smooth(clamp01((f - from) / CHOREO / 0.75))) * (st.el.dataset.world === "seals" ? 28 : 14);
                 st.group.rotation.x = 0;
                 st.group.rotation.z = 0;
                 if (rollStep >= 0 && (st.k === from || st.k === next)) {
@@ -1163,15 +1221,6 @@ export default function World() {
                 }
                 st.group.scale.setScalar(st.base * (1 + st.hover * 0.03));
             });
-
-            // Where the end's mark stands on the screen: the arrows and the names of the ways to reach me sit round it.
-            if (lastIsMotes && act === N - 1) {
-                const end = stations[N - 1]!;
-                end.group.updateMatrixWorld();
-                tmp.copy(MARK_CENTRE).applyMatrix4(end.group.matrixWorld).project(cut && cut.progress >= 0.5 ? camB : camera);
-                root.style.setProperty("--mark-x", `${((tmp.x * 0.5 + 0.5) * w).toFixed(1)}px`);
-                root.style.setProperty("--mark-y", `${((-tmp.y * 0.5 + 0.5) * h).toFixed(1)}px`);
-            }
 
             // Numerals joined by hairlines on the keep's blocks the pointer lifts, as igloo numbers the blocks under it.
             const keep = stations[0];
@@ -1222,7 +1271,7 @@ export default function World() {
             });
 
             // Snow falls; fog drifts.
-            if (moving) {
+            if (moving && ground.visible) {
                 for (let i = 0; i < count; i++) {
                     const j = i * 3 + 1;
                     flakes[j] = flakes[j]! - dt * (0.25 + (i % 7) * 0.04);
@@ -1237,6 +1286,11 @@ export default function World() {
                 banks.forEach((b) => (b.s.position.x = b.x0 + Math.sin(time * 0.05 * b.v + b.x0) * 6));
             }
 
+            if (f > 0) voidBg.draw(renderer);
+            // Shadows move slowly: worked out every other frame, every third over the moor. Not in a cut, where each of its two views has its own.
+            shadowTurn = (shadowTurn + 1) % (f < 0.6 ? 3 : 2);
+            renderer.shadowMap.autoUpdate = !!cut && cut.progress > 0 && cut.progress < 1;
+            renderer.shadowMap.needsUpdate = shadowTurn === 0;
             if (composer) composer.render();
             else {
                 lightUp(camera);
@@ -1245,9 +1299,12 @@ export default function World() {
         };
         frame = requestAnimationFrame(loop);
         // The intro waits for the hero's picture: the keep is in it from the first frame.
-        requestAnimationFrame(() => reportPortraitProgress(1));
+        requestAnimationFrame(() => setWorldReady(true));
 
         return () => {
+            setWorldReady(false);
+            clearTimeout(lost);
+            renderer.domElement.removeEventListener("webglcontextlost", onLost);
             cancelAnimationFrame(frame);
             warming++;
             THREE.DefaultLoadingManager.onLoad = () => {};
@@ -1275,11 +1332,14 @@ export default function World() {
             });
             [stoneBump, clothBump, windMap, mats.soft, scene.environment!].forEach((t) => t.dispose());
             composer?.dispose();
+            voidBg.dispose();
             renderer.dispose();
             renderer.forceContextLoss();
             renderer.domElement.remove();
         };
     }, []);
+
+    if (dead) throw new Error("The graphics card was lost and did not come back");
 
     return (
         <>

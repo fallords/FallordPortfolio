@@ -8,13 +8,16 @@ import Contact from "@/components/Contact";
 import World from "@/components/World";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import FallbackNotice from "@/components/FallbackNotice";
+import WorldFailed from "@/components/WorldFailed";
 
 export default function Home() {
     return (
         <>
             <main className="page-main">
                 {/* One 3D world as a stage that does not scroll (igloo.inc): each block marked data-world is a station in it. */}
-                <World />
+                <ErrorBoundary fallback={<WorldFailed />}>
+                    <World />
+                </ErrorBoundary>
                 <Hero />
                 <Works />
                 <Experience />

@@ -39,6 +39,7 @@ export default function Explore({ title, label = "Click to explore", children }:
             <button
                 type="button"
                 className="explore-open label"
+                data-press
                 onClick={() => {
                     const d = dialog.current;
                     if (!d) return;

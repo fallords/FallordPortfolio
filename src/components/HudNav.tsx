@@ -6,10 +6,11 @@ const NAV = [
     { label: "Work", href: "#work" },
     { label: "Experience", href: "#experience" },
     { label: "Crafts", href: "#about" },
+    { label: "Certificates", href: "#certificates" },
     { label: "Writing", href: "#writing" },
     { label: "Contact", href: "#contact" },
 ];
-const ROMAN = ["I", "II", "III", "IV", "V"];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI"];
 
 /**
  * The way round, in the upper right. On a wide screen a short list under the manifesto; on a phone or a tablet one

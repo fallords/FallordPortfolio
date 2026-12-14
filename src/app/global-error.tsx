@@ -10,13 +10,7 @@ import "./globals.css";
  * <body>; the layout's fonts went down with it, so the veil's carved capitals
  * fall back to the system serif. Otherwise it is the error page.
  */
-export default function GlobalError({
-    error,
-    reset,
-}: {
-    error: Error & { digest?: string };
-    reset: () => void;
-}) {
+export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
     useEffect(() => {
         // Nothing is wired to a reporting service; at least leave a trace.
         console.error(error);
@@ -26,12 +20,12 @@ export default function GlobalError({
         <html lang="en">
             <body className="antialiased">
                 <main>
-                    <Veil role="alert" titleAs="h1" label="Error" title="Lost in the mist" status="The site couldn’t load" mark="!">
-                        <p className="veil-text">The site couldn’t load this time. Try again, or come back in a moment.</p>
+                    <Veil role="alert" titleAs="h1" label="Error" title="Lost in the mist" status="The site couldn’t load">
+                        <p className="veil-text">The site couldn’t load this time. Reload it, or come back in a moment.</p>
                         {error.digest && <p className="veil-code label">Reference {error.digest}</p>}
                         <div className="veil-actions">
-                            <button type="button" onClick={reset} className="veil-btn label">
-                                Try again
+                            <button type="button" onClick={() => window.location.reload()} className="veil-btn label">
+                                Reload
                             </button>
                             {/* A full reload, not a client navigation: the app shell is what failed. */}
                             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FLOOR } from "./kit";
+import { FLOOR, fbm, noise2 } from "./kit";
 
 /*
  * The round stone floor a station stands on, after igloo.inc's last scene: flat rings of cut stone, each a step from the
@@ -33,6 +33,29 @@ export function stoneMaps() {
     return maps;
 }
 
+const CELLS = 8; // how far the worn patches go before they repeat
+let wear: THREE.DataTexture | null = null;
+/** The stone's worn patches (r) and single soft blotches (g), worked out once: for every pixel of so wide a floor, every
+ * frame, the noise was the dearest thing in the scene. */
+function wearMap() {
+    if (wear) return wear;
+    const S = 256;
+    const px = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+            const u = (x / S) * CELLS;
+            const v = (y / S) * CELLS;
+            px.set([(fbm(u, v, 4, 5, CELLS) / 0.9375) * 255, noise2(u, v, 2, CELLS) * 255, 0, 255], (y * S + x) * 4);
+        }
+    wear = new THREE.DataTexture(px, S, S);
+    wear.wrapS = wear.wrapT = THREE.RepeatWrapping;
+    wear.minFilter = THREE.LinearMipmapLinearFilter;
+    wear.magFilter = THREE.LinearFilter;
+    wear.generateMipmaps = true;
+    wear.needsUpdate = true;
+    return wear;
+}
+
 export function dais(phone: boolean) {
     const pts: THREE.Vector2[] = [new THREE.Vector2(0, TOP)];
     const bev = 0.012;
@@ -51,7 +74,7 @@ export function dais(phone: boolean) {
     const uv = geo.attributes.uv as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * 0.42, pos.getZ(i) * 0.42);
 
-    const uniforms = { uTime: { value: 0 }, uLight: { value: 1 } };
+    const uniforms = { uTime: { value: 0 }, uLight: { value: 1 }, tWear: { value: wearMap() } };
     const { normal, rough } = stoneMaps();
     const mat = new THREE.MeshStandardMaterial({ color: 0x3e4550, roughness: 1, normalMap: normal, roughnessMap: rough, transparent: true });
     mat.normalScale.setScalar(1.5);
@@ -69,9 +92,9 @@ uniform float uLight;
 varying vec3 vD;
 varying float vRise;
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vn(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
-float fb(vec2 p) { return vn(p) * 0.5 + vn(p * 2.1 + 3.1) * 0.27 + vn(p * 4.3 + 1.7) * 0.15 + vn(p * 9.0) * 0.08; }
+uniform sampler2D tWear;
+float vn(vec2 p) { return texture2D(tWear, p / ${CELLS.toFixed(1)}).g; }
+float fb(vec2 p) { return texture2D(tWear, p / ${CELLS.toFixed(1)}).r; }
 const float R[${STEPS.length}] = float[](${STEPS.map(([r]) => r.toFixed(2)).join(", ")});
 `,
             )

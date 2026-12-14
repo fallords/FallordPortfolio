@@ -53,7 +53,7 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
     const flagGeo = new THREE.PlaneGeometry(0.46, 0.17, 16, 1).translate(0.23, 0, 0);
     const fp = flagGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < fp.count; i++) fp.setY(i, fp.getY(i) * (1 - (fp.getX(i) / 0.46) * 0.85));
-    const flagMat = new THREE.MeshStandardMaterial({ color: 0x8c2f28, roughness: 0.95, side: THREE.DoubleSide });
+    const flagMat = new THREE.MeshStandardMaterial({ color: 0x7c2b2a, roughness: 0.95, side: THREE.DoubleSide });
     flagMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = time;
         shader.vertexShader = shader.vertexShader
@@ -132,7 +132,7 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
     new GLTFLoader().load(
         "/hero/pines.glb",
         (gltf) => {
-            const near = (a: number[]) => a[2]! > -9;
+            const near = (a: number[]) => a[2]! > -3; // farther back the simple tree looks the same
             // A phone gets the nearest trees and every third of the rest.
             const pines = phone ? places.pines.filter((a, i) => a[2]! > 2 || i % 3 === 0) : places.pines;
             const sets: [string, number[][]][] = phone

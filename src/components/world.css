@@ -321,6 +321,32 @@ html[data-js]:not([data-flat]) [data-active] .w-text > * {
   }
 }
 
+/*
+ * The plain page: without the world (data-flat, WorldFailed) or without JavaScript the same sections scroll as a
+ * document in the mist, under a still picture of the keep.
+ */
+:is(html[data-flat], html:not([data-js])) {
+  .hud-tl,
+  .hud-tr {
+    position: absolute;
+  }
+
+  .hero-stage {
+    min-height: min(100svh, 62rem);
+    background: linear-gradient(rgb(67 73 87 / 0.35), transparent 35%, transparent 70%, #5b6170), url("/hero/still.jpg") 44% 60% / cover;
+  }
+
+  .w-block:not(.hero-stage) {
+    min-height: 0;
+    padding-block: clamp(3rem, 9vh, 5.5rem);
+  }
+
+  .w-text {
+    max-width: 44rem;
+    margin-inline: auto;
+  }
+}
+
 /* Only on the stage: on a page that scrolls the lower corners have nothing to say. */
 html:not([data-stage]) .w-hud {
   display: none;
@@ -356,7 +382,7 @@ html:not([data-stage]) .w-hud {
   padding: 0;
   overflow: auto;
   border: 1px solid var(--rule-strong);
-  background: rgb(22 25 30 / 0.92);
+  background: rgb(36 41 52 / 0.94);
   color: var(--fg-soft);
   opacity: 0;
   translate: 0 1.5rem;
@@ -422,6 +448,11 @@ html:not([data-stage]) .w-hud {
   min-height: 2.75rem;
   padding-inline: 0.75rem;
   color: var(--fg-dim);
+}
+
+/* The line beside the button keeps clear of it. */
+.explore-close + * {
+  padding-right: 5.5rem;
 }
 
 .explore-close:hover,
@@ -567,29 +598,14 @@ html:not([data-stage]) .w-hud {
  * reads over the light, hairline rules, the buttons outlined in white.
  */
 html[data-stage] {
-  --fg: #ffffff;
-  --fg-soft: rgb(255 255 255 / 0.9);
-  --fg-muted: rgb(255 255 255 / 0.78);
-  --fg-dim: rgb(255 255 255 / 0.72);
-  --rule: rgb(255 255 255 / 0.28);
-  --rule-strong: rgb(255 255 255 / 0.5);
-  --accent: #ffffff;
-  --accent-line: rgb(255 255 255 / 0.6);
-  --accent-wash: rgb(255 255 255 / 0.08);
-  background: #a9b1bc;
+  background: #8e93a1;
 }
 
 html[data-stage] body {
-  background: #a9b1bc;
+  background: #8e93a1;
 }
 
-/* No film grain or vignette over the stage: the picture unfiltered. */
-html[data-stage] .grain,
-html[data-stage] body::after {
-  display: none;
-}
-
-html[data-stage] :is(.w-text, .hud-tl, .hud-tr, .w-hud) {
+:is(.w-text, .hud-tl, .hud-tr, .w-hud) {
   text-shadow:
     0 0 1px rgb(255 255 255 / 0.4),
     0 1px 14px rgb(52 60 72 / 0.55);
@@ -730,7 +746,7 @@ html[data-stage] .w-kicker::before {
 }
 
 /* While the camera flies through the portal to the end (World.tsx), the words step aside. */
-html[data-flight] :is(.w-text, .contact-dial, .w-callout) {
+html[data-flight] :is(.w-text, .w-callout) {
   opacity: 0;
   transition: opacity 300ms ease;
 }

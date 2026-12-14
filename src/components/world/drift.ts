@@ -16,7 +16,7 @@ export function drift(mats: Mats, phone: boolean, pages: boolean) {
     for (let i = 0; i < pos.count; i++) pos.setZ(i, (pos.getX(i) / 0.21) ** 2 * 0.04);
     geo.computeVertexNormals();
     const count = !pages ? 0 : phone ? 8 : 18;
-    const leaves = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xece2c9, roughness: 0.85, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 0.3 }), count);
+    const leaves = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xd2cfc6, roughness: 0.85, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 0.3 }), count);
     leaves.castShadow = leaves.receiveShadow = true;
     leaves.frustumCulled = false;
     if (pages) group.add(leaves);
@@ -24,7 +24,7 @@ export function drift(mats: Mats, phone: boolean, pages: boolean) {
     // Thin mist the camera passes through high over the gap.
     const mist: THREE.Sprite[] = [];
     for (let i = 0; i < (phone ? 4 : 9); i++) {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xffffff, transparent: true, opacity: 0.1 + hash(i, 41) * 0.08, depthWrite: false }));
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xc0c6d4, transparent: true, opacity: 0.1 + hash(i, 41) * 0.08, depthWrite: false }));
         s.scale.set(7 + hash(i, 42) * 7, 3 + hash(i, 43) * 2, 1);
         group.add(s);
         mist.push(s);

@@ -55,7 +55,7 @@ export default function Certifications() {
                     </p>
                     <h2 className="w-title display mt-4">Kept learning</h2>
                     <p className="w-lead">
-                        {TOTAL} certificates from {ISSUERS} institutions, {SPAN}.
+                        {TOTAL} certificates from {ISSUERS} institutions, {SPAN}. Open one to see it full size.
                     </p>
                     <div className="w-actions">
                         <Explore title="Certificates" label="See them all">
@@ -77,6 +77,7 @@ export default function Certifications() {
                                         }}
                                         className="text-left text-[1.0625rem] transition-colors hover:text-[var(--accent)]"
                                         data-cursor="View"
+                                        data-pick
                                     >
                                         {cert.name}
                                     </button>

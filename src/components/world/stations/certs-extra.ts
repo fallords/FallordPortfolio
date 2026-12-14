@@ -41,7 +41,7 @@ export function withGlow(mat: THREE.MeshStandardMaterial, geo: THREE.BufferGeome
 
 /** The certificate's own picture, a little parchment-tinted and darkened toward its edges, as under old glass. */
 export function imageMaterial(map: THREE.Texture) {
-    const mat = new THREE.MeshStandardMaterial({ map, color: 0xf6ecd8, roughness: 0.75 });
+    const mat = new THREE.MeshStandardMaterial({ map, color: 0xe9e6e0, roughness: 0.75 });
     mat.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader.replace(
             "#include <map_fragment>",
@@ -60,8 +60,8 @@ export function nameCard(name: string, i: number) {
     canvas.height = H;
     const ctx = canvas.getContext("2d")!;
     const g = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 420);
-    g.addColorStop(0, "#f3e9d2");
-    g.addColorStop(1, "#d9c7a0");
+    g.addColorStop(0, "#e4dfd4");
+    g.addColorStop(1, "#c5bdab");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     // Foxing: faint brown spots, as old paper takes.

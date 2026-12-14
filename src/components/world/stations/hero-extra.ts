@@ -44,7 +44,8 @@ export const SKY_FOG = `
 vec3 skyAt(vec3 clip) {
     vec2 s = clip.xy / clip.z * 0.5 + 0.5;
     float g = clamp((s.x + s.y) * 0.5, 0.0, 1.0);
-    return mix(uSkyLow, uSkyHigh, g * g);
+    // Laid on after the colour has been encoded for the screen (a phone draws straight to it), so encoded the same way.
+    return linearToOutputTexel(vec4(mix(uSkyLow, uSkyHigh, g * g), 1.0)).rgb;
 }
 float hazeAt(float depth, float y) {
     float f = 0.0;
@@ -58,8 +59,8 @@ float hazeAt(float depth, float y) {
     float low = clamp((${FLOOR.toFixed(2)} - y) * 0.35, 0.0, 0.6);
     return 1.0 - (1.0 - f) * (1.0 - low);
 }`;
-export const SKY_LOW = new THREE.Color(0xafb6c7);
-export const SKY_HIGH = new THREE.Color(0xd1d6e3);
+export const SKY_LOW = new THREE.Color(0x868c9d);
+export const SKY_HIGH = new THREE.Color(0xb3b9c8);
 
 /*
  * The moor's height round the keep, baked in Blender with the moor (public/hero/ground-height.png, set by moor()), for
