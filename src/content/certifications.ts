@@ -43,6 +43,13 @@ export const certifications: Certification[] = [
         url: "https://learn.microsoft.com/en-us/users/fadhlanbani-9048/credentials/8d148421dafe000a",
     },
     {
+        name: "Certified Associate Data Scientist (CADS)",
+        issuer: "Badan Nasional Sertifikasi Profesi (BNSP)",
+        year: "2026",
+        field: "Artificial Intelligence",
+        image: "/certificates/bnsp-associate-data-scientist.jpg",
+    },
+    {
         name: "Oracle Cloud Infrastructure 2025 Certified Generative AI Professional",
         issuer: "Oracle University",
         year: "2025",

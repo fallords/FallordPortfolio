@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import type { Certification } from "@/content/certifications";
@@ -22,6 +22,7 @@ interface CertificateLightboxProps {
 }
 
 const noopSubscribe = () => () => {};
+const ZOOM = 2.5; // how far a click magnifies: enough to read the small print on a full-page scan
 
 /**
  * Full-size certificate viewer.
@@ -42,6 +43,10 @@ export default function CertificateLightbox({
 }: CertificateLightboxProps) {
     const dialogRef = useRef<HTMLDivElement>(null);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
+    const viewRef = useRef<HTMLDivElement>(null);
+    // The picture zoomed in, by its path: stepping to another certificate or closing leaves it zoomed out.
+    const [zoomedSrc, setZoomedSrc] = useState<string | null>(null);
+    const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
     // Touch: swipe sideways to step through, drag down to put it away.
     const swipe = useSwipe({ onLeft: () => onStep(1), onRight: () => onStep(-1), onDown: onClose });
 
@@ -77,6 +82,26 @@ export default function CertificateLightbox({
     }, [open, onClose, onStep]);
 
     if (!mounted || !cert?.image) return null;
+    const zoomed = open && zoomedSrc === cert.image;
+
+    // Click to zoom in on the spot clicked, click again to zoom out; a drag in between pans.
+    const toggleZoom = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        const moved = drag.current?.moved;
+        drag.current = null;
+        if (moved) return;
+        if (zoomed) return setZoomedSrc(null);
+        const el = viewRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const fx = (e.clientX - r.left) / r.width;
+        const fy = (e.clientY - r.top) / r.height;
+        setZoomedSrc(cert.image!);
+        requestAnimationFrame(() => {
+            el.scrollLeft = fx * el.scrollWidth - el.clientWidth / 2;
+            el.scrollTop = fy * el.scrollHeight - el.clientHeight / 2;
+        });
+    };
 
     const control =
         "flex h-[44px] w-[44px] items-center justify-center border border-[var(--rule-strong)] text-[var(--fg-soft)] transition-colors hover:border-[var(--fg-muted)] hover:text-[var(--fg)]";
@@ -117,27 +142,46 @@ export default function CertificateLightbox({
             </div>
 
             {/*
-             * `pinch-zoom` keeps two-finger zoom for reading the small print and
-             * hands every one-finger movement to the swipe.
+             * Zoomed out, `pinch-zoom` keeps two-finger zoom and hands every
+             * one-finger movement to the swipe. Zoomed in, the picture is
+             * larger than its box and scrolls: fingers pan it, a mouse drags it.
              */}
             <div
-                className="relative min-h-0 flex-1 px-4 md:px-10"
-                onClick={(e) => e.stopPropagation()}
-                {...swipe.handlers}
-                style={{ touchAction: "pinch-zoom" }}
+                ref={viewRef}
+                className={`relative min-h-0 flex-1 ${zoomed ? "cursor-grab overflow-auto [scrollbar-width:none] active:cursor-grabbing" : "cursor-zoom-in"}`}
+                onClick={toggleZoom}
+                {...(zoomed ? {} : swipe.handlers)}
+                onPointerDown={(e) => {
+                    const el = viewRef.current;
+                    if (zoomed && el && e.pointerType === "mouse") drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+                }}
+                onPointerMove={(e) => {
+                    const d = drag.current;
+                    const el = viewRef.current;
+                    if (!d || !el || e.buttons !== 1) return;
+                    const dx = e.clientX - d.x;
+                    const dy = e.clientY - d.y;
+                    if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
+                    el.scrollLeft = d.left - dx;
+                    el.scrollTop = d.top - dy;
+                }}
+                style={{ touchAction: zoomed ? "auto" : "pinch-zoom" }}
             >
-                <Image
-                    src={cert.image}
-                    alt={`Certificate: ${cert.name}, issued by ${cert.issuer}`}
-                    fill
-                    sizes="(max-width: 1024px) 92vw, 1024px"
-                    className="object-contain p-4 md:p-10"
-                />
+                <div className={zoomed ? "relative" : "absolute inset-0"} style={zoomed ? { width: `${ZOOM * 100}%`, height: `${ZOOM * 100}%` } : undefined}>
+                    <Image
+                        src={cert.image}
+                        alt={`Certificate: ${cert.name}, issued by ${cert.issuer}`}
+                        fill
+                        draggable={false}
+                        sizes={zoomed ? "250vw" : "(max-width: 1024px) 96vw, 1400px"}
+                        className={`select-none object-contain ${zoomed ? "" : "p-2 md:p-5"}`}
+                    />
+                </div>
             </div>
 
             {/* Touch screens have no arrow keys and no obvious way out; say what the fingers do. */}
             <p aria-hidden="true" className="shrink-0 text-balance px-5 pt-3 text-center text-xs leading-relaxed text-[var(--fg-dim)] [@media(hover:hover)]:hidden">
-                ← swipe → · pinch to zoom · drag down to close
+                ← swipe → · tap to zoom · drag down to close
             </p>
 
             <div className="shell flex shrink-0 items-center justify-between gap-6 py-5" onClick={(e) => e.stopPropagation()}>

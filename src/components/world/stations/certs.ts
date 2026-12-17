@@ -76,9 +76,17 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
     // The pictures: one mesh each (each has its own texture). The name card shows until the picture has loaded.
     const plane = new THREE.PlaneGeometry(OPEN_W * 0.94, OPEN_H * 0.94);
     const fit = Array.from({ length: count }, () => new THREE.Vector3(1, 1, 1));
+    const tall = new Uint8Array(count); // a portrait scan: its frame hangs upright, turned a quarter
     const fitTo = (i: number, w: number, h: number) => {
         // Contained in the opening, never cropped: a certificate must be read whole.
         const a = w / h;
+        tall[i] = a < 1 ? 1 : 0;
+        if (tall[i]) {
+            // The opening is OPEN_H wide and OPEN_W tall once the frame is turned; the picture is turned back upright.
+            const A = OPEN_H / OPEN_W;
+            fit[i]!.set(a < A ? a : A, a < A ? OPEN_W / OPEN_H : 1 / a, 1);
+            return;
+        }
         const A = OPEN_W / OPEN_H;
         fit[i]!.set(a > A ? 1 : a / A, a > A ? A / a : 1, 1);
     };
@@ -151,6 +159,8 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
     const inv = new THREE.Matrix4();
     const local = new THREE.Ray();
     const hit = new THREE.Vector3();
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    const back = turn.clone().invert();
     const box = new THREE.Box3(new THREE.Vector3(-OPEN_W / 2 - BORDER, -OPEN_H / 2 - BORDER, -0.06), new THREE.Vector3(OPEN_W / 2 + BORDER, OPEN_H / 2 + BORDER, 0.08));
     let s = 0;
 
@@ -182,14 +192,15 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
             best = Math.max(best, f);
             // Flat on its stone, and out with it; under the pointer it comes off the stone toward the reader.
             p.set(0, -d * GAP, face + 0.035 + f * OUT + hl * 0.16);
-            frameM[i]!.compose(p, q.identity(), sc.setScalar(SIZE + hl * 0.04)).premultiply(wall);
+            // Upright a little smaller, so it stays within its stone's height.
+            frameM[i]!.compose(p, tall[i] ? turn : q.identity(), sc.setScalar((SIZE + hl * 0.04) * (tall[i] ? 0.85 : 1))).premultiply(wall);
             const F = frameM[i]!;
             v.setFromMatrixPosition(F);
             for (const mesh of body) mesh.setMatrixAt(i, F);
             backing.setMatrixAt(i, m.multiplyMatrices(F, backAt));
             const pic = pics[i]!;
             pic.visible = true;
-            pic.matrix.copy(F).multiply(m.compose(picAt, q.identity(), fit[i]!));
+            pic.matrix.copy(F).multiply(m.compose(picAt, tall[i] ? back : q.identity(), fit[i]!));
             // The front picture lit; those further off dimmer, as the mist takes them.
             (pic.material as THREE.MeshStandardMaterial).color.setHex(0xe9e6e0).multiplyScalar(0.62 + 0.38 * f + hl * 0.1);
             // The cold edge glow: a shimmer travelling up the pillar, a little on the front frame, full on hover.
@@ -204,7 +215,10 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
             const nm = numerals[i]!;
             nm.visible = hl > 0.01;
             nm.material.opacity = hl * 0.9;
-            nm.position.copy(v.set(-OPEN_W / 2 - BORDER, OPEN_H / 2 + BORDER + 0.16, 0.06).applyMatrix4(F));
+            // At the frame's top left either way: turned, the frame's own x runs up.
+            if (tall[i]) v.set(OPEN_W / 2 + BORDER + 0.16, OPEN_H / 2 + BORDER, 0.06);
+            else v.set(-OPEN_W / 2 - BORDER, OPEN_H / 2 + BORDER + 0.16, 0.06);
+            nm.position.copy(v.applyMatrix4(F));
         }
         for (const mesh of [backing, ...body]) mesh.instanceMatrix.needsUpdate = true;
         if (giltGlow) giltGlow.needsUpdate = true;
