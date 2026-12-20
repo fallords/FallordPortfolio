@@ -34,7 +34,7 @@ import "./world.css";
  * The keep has a sky dome and the moor; the floating stations after it hang in igloo's void (drifting mist, twinkling
  * dots, blurred names). No grade or filter over it: the picture as drawn. The end is reached through three gates the
  * camera flies through, slowly, with the scroll; the path is a loop, round from the end to the keep. On a phone, where two renders a frame cost too much, the camera glides between stations
- * through thickening mist instead. The wheel gives the path a speed that fades, as igloo's scroll does. Snow drifts down, low
+ * through thickening mist instead. The wheel moves the path as igloo's scroll does: at once, eased by two followers, settling after a pause. Snow drifts down, low
  * fog banks drift across. The corners say where along the path the reader is.
  */
 
@@ -555,15 +555,22 @@ export default function World() {
         const start = indexOfHash(location.hash);
         if (start >= 0) target = start;
         let fu = target; // where the path is drawn, following target
+        let lead = target; // between the two, as igloo's: it chases target no faster than a set speed, and fu chases it
+        // How far one pixel of the wheel moves the path, in stations, where pace() is 1: igloo's 0.00075 of a screen a
+        // pixel, with one of its parts about 1.8 screens long.
+        const WHEEL = 0.0013;
 
         const onWheel = (e: WheelEvent) => {
             if (e.ctrlKey || (e.target as Element).closest?.("dialog, [role='dialog']")) return;
             e.preventDefault();
             const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? h : 1;
             const d = Math.max(-120, Math.min(120, e.deltaY * unit));
-            // Through the portal the speed is also held low, so a hard flick cannot carry the reader through it at once.
-            const top = pace() < 0.1 ? 0.06 : 2.5;
-            sv = Math.max(-top, Math.min(top, sv + d * 0.002 * pace()));
+            // As igloo's wheel: it moves where the path is going, at once and by as much as it turned, with no coast after;
+            // and never more than 750 pixels' worth ahead of where the path is drawn, so a hard flick cannot run away
+            // (through the portal, where pace() is lowest, that is hardly any way at all).
+            const k = WHEEL * pace();
+            target = Math.max(fu - 750 * k, Math.min(fu + 750 * k, target + d * k));
+            sv = 0;
             if (d) lastDir = Math.sign(d);
             lastInput = performance.now();
         };
@@ -803,11 +810,17 @@ export default function World() {
         let last = 0;
         let time = 0;
         // Quality that follows the machine: every second the frame rate is read, and while it is below 55 the
-        // shadows get coarser, then the resolution steps down. The shadows stay: to switch them off would
-        // compile every material anew.
+        // shadows get coarser, then the resolution steps down, never below 80% of where it started. Once the
+        // frames come easily again (a heavy station passed) it steps back up, so one hard moment does not leave the
+        // whole world soft; not within a minute of a step down, so it does not swing to and fro. The shadows stay: to
+        // switch them off would compile every material anew.
         let frames = 0;
         let spent = 0;
         let slow = 0;
+        let fast = 0;
+        let downAt = -1e9;
+        const dprTop = dpr;
+        const dprFloor = Math.max(0.75, dpr * 0.8);
         const adapt = (now: number) => {
             // A single stall (something being fetched or compiled) says nothing about how fast the card draws.
             const gap = now - last;
@@ -820,6 +833,15 @@ export default function World() {
             frames = spent = 0;
             // Two slow seconds in a row, so a passing one does not blur the picture for good.
             slow = fps < 55 && !document.hidden ? slow + 1 : 0;
+            fast = fps > 58.5 && !document.hidden ? fast + 1 : 0;
+            if (fast >= 4 && dpr < dprTop && now - downAt > 60000) {
+                fast = 0;
+                dpr = Math.min(dprTop, dpr + 0.125);
+                renderer.setPixelRatio(dpr);
+                composer?.setPixelRatio(dpr);
+                measure();
+                return;
+            }
             if (slow < 2) return;
             slow = 0;
             // Sharpness first: on a slow machine the shadows' detail goes, then the resolution.
@@ -827,8 +849,9 @@ export default function World() {
                 sun.shadow.mapSize.set(1024, 1024);
                 sun.shadow.map?.dispose();
                 sun.shadow.map = null;
-            } else if (dpr > 0.75) {
-                dpr = Math.max(0.75, dpr - 0.125);
+            } else if (dpr > dprFloor + 1e-6) {
+                downAt = now;
+                dpr = Math.max(dprFloor, dpr - 0.125);
                 renderer.setPixelRatio(dpr);
                 composer?.setPixelRatio(dpr);
                 measure();
@@ -852,7 +875,8 @@ export default function World() {
                 sv *= Math.pow(0.97, dt * 60);
                 if (Math.abs(sv) < 1e-4) sv = 0;
             }
-            if (!(drag && drag.touch) && now - lastInput > 300 && Math.abs(sv) < 0.08) {
+            // Settling waits, as igloo's does, until the reader has left the wheel alone for a while.
+            if (!(drag && drag.touch) && now - lastInput > 1400 && Math.abs(sv) < 0.08) {
                 const k0 = Math.floor(target + 1e-6);
                 const u = target - k0;
                 // Not inside the portal: there the reader goes on or back only by scrolling.
@@ -861,15 +885,24 @@ export default function World() {
                     // Past a third of the change the way the reader was going, it carries on; short of that, it goes back.
                     const into = (u - CHOREO) / (1 - CHOREO);
                     const goal = (lastDir > 0 ? into > 0.33 : into > 0.67) ? k0 + 1 : k0 + CHOREO;
-                    target += (goal - target) * (1 - Math.exp(-dt * 1.3 * pace()));
+                    target += (goal - target) * (1 - Math.exp(-dt * 2)); // most of the way in about 1.5 s, as igloo's 2 s settle
                 }
             }
-            fu += (target - fu) * (moving ? 1 - Math.exp(-dt * 0.9) : 1);
+            if (moving) {
+                // igloo's two followers, per sixtieth of a second: lead takes 0.075 of the way to target, but no more
+                // than 100 wheel pixels' worth; fu takes 0.15 of the way to lead.
+                const per = (c: number) => 1 - Math.pow(1 - c, dt * 60);
+                const cap = 100 * WHEEL * Math.max(pace(), 0.25) * dt * 60;
+                lead += Math.max(-cap, Math.min(cap, (target - lead) * per(0.075)));
+                fu += (lead - fu) * per(0.15);
+                if (Math.abs(target - fu) < 1e-4) lead = fu = target;
+            } else lead = fu = target;
             const vel = dt ? (fu - prevF) / dt : 0;
             // Round the loop: both brought back into 0..N together, so nothing between them changes.
             const lap = Math.floor(Math.min(target, fu) / N);
             if (lap) {
                 target -= lap * N;
+                lead -= lap * N;
                 fu -= lap * N;
             }
             prevF = fu;
