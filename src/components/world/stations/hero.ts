@@ -148,22 +148,6 @@ export function castle(mats: Mats, phone = false): Built {
     const group = new THREE.Group();
     const S = 0.55; // the whole castle's scale, set into its coordinates so the blocks stay true
     const P = (pieces: Piece[]) => pieces.map((b) => ({ ...b, x: b.x * S, y: FLOOR + b.y * S, z: b.z * S, w: b.w * S, h: b.h * S, d: b.d * S }));
-    const pieces: Piece[] = [];
-    const { bw, bh, depth } = KEEP;
-    const K = 0.9;
-    const keep: [number, number][] = [
-        [-K, -K],
-        [K, -K],
-        [K, K],
-        [-K, K],
-    ];
-    // The blocks open to the sky (the top course and the merlons) are marked by a shade over 2, which keepStone reads
-    // as snow on their tops; the rest have a course over them, so their tops, seen through the joints, stay bare.
-    const open = (ps: Piece[], above = -1e9) => ps.map((p) => (p.y > above ? { ...p, shade: 3 } : p));
-    keep.forEach((a, i) => {
-        const b = keep[(i + 1) % 4]!;
-        pieces.push(...open(wallOf(a, b, 0, KEEP.keep, bw, bh, depth), (KEEP.keep - 1) * bh), ...open(crenelsOf(a, b, KEEP.keep * bh, KEEP.mh, depth, KEEP.mw)));
-    });
     const T = 2.1;
     const corners: [number, number][] = [
         [-T, -T],
@@ -171,27 +155,48 @@ export function castle(mats: Mats, phone = false): Built {
         [T, T],
         [-T, T],
     ];
-    // Each tower with a wider battlement standing out round its head: four full courses, then big merlons.
-    const head = (KEEP.tower + 2) * bh;
-    corners.forEach(([x, z]) =>
-        pieces.push(
-            ...towerOf(x, z, 0.6, 0, KEEP.tower, bh, bw, depth),
-            ...open(towerOf(x, z, 0.7, (KEEP.tower - 2) * bh, 4, bh, bw, depth).filter((p) => p.y < head), head - bh),
-            ...open(towerOf(x, z, 0.7, head, 0, KEEP.mh, KEEP.mw, depth)),
-        ),
-    );
-    corners.forEach((a, i) => {
-        const b = corners[(i + 1) % 4]!;
-        // Stop short of the towers' walls.
-        const dx = Math.sign(b[0] - a[0]) * 0.6;
-        const dz = Math.sign(b[1] - a[1]) * 0.6;
-        const a2: [number, number] = [a[0] + dx, a[1] + dz];
-        const b2: [number, number] = [b[0] - dx, b[1] - dz];
-        const front = i === 2; // the wall facing the camera, with its gate
-        const wall = wallOf(a2, b2, 0, KEEP.wall, bw, bh, depth).filter((p) => !(front && Math.abs(p.x) < 0.42 && p.y < 1.0));
-        pieces.push(...open(wall, (KEEP.wall - 1) * bh), ...open(crenelsOf(a2, b2, KEEP.wall * bh, KEEP.mh, depth, KEEP.mw)));
-    });
-    const placed = P(pieces);
+    /** The castle's blocks, laid in courses `bh` high of blocks `bw` long; the same castle whatever their size. */
+    const lay = (bh: number, bw: number) => {
+        const pieces: Piece[] = [];
+        const { depth } = KEEP;
+        const [keepRows, towerRows, wallRows] = [KEEP.keep, KEEP.tower, KEEP.wall].map((n) => Math.round((n * KEEP.bh) / bh)) as [number, number, number];
+        const K = 0.9;
+        const keep: [number, number][] = [
+            [-K, -K],
+            [K, -K],
+            [K, K],
+            [-K, K],
+        ];
+        // The blocks open to the sky (the top course and the merlons) are marked by a shade over 2, which keepStone reads
+        // as snow on their tops; the rest have a course over them, so their tops, seen through the joints, stay bare.
+        const open = (ps: Piece[], above = -1e9) => ps.map((p) => (p.y > above ? { ...p, shade: 3 } : p));
+        keep.forEach((a, i) => {
+            const b = keep[(i + 1) % 4]!;
+            pieces.push(...open(wallOf(a, b, 0, keepRows, bw, bh, depth), (keepRows - 1) * bh), ...open(crenelsOf(a, b, keepRows * bh, KEEP.mh, depth, KEEP.mw)));
+        });
+        // Each tower with a wider battlement standing out round its head: full courses 0.4 high, then big merlons.
+        const head = KEEP.tower * KEEP.bh + 0.2;
+        corners.forEach(([x, z]) =>
+            pieces.push(
+                ...towerOf(x, z, 0.6, 0, towerRows, bh, bw, depth),
+                ...open(towerOf(x, z, 0.7, head - 0.4, Math.round(0.4 / bh), bh, bw, depth).filter((p) => p.y < head), head - bh),
+                ...open(towerOf(x, z, 0.7, head, 0, KEEP.mh, KEEP.mw, depth)),
+            ),
+        );
+        corners.forEach((a, i) => {
+            const b = corners[(i + 1) % 4]!;
+            // Stop short of the towers' walls.
+            const dx = Math.sign(b[0] - a[0]) * 0.6;
+            const dz = Math.sign(b[1] - a[1]) * 0.6;
+            const a2: [number, number] = [a[0] + dx, a[1] + dz];
+            const b2: [number, number] = [b[0] - dx, b[1] - dz];
+            const front = i === 2; // the wall facing the camera, with its gate
+            const wall = wallOf(a2, b2, 0, wallRows, bw, bh, depth).filter((p) => !(front && Math.abs(p.x) < 0.42 && p.y < 1.0));
+            pieces.push(...open(wall, (wallRows - 1) * bh), ...open(crenelsOf(a2, b2, wallRows * bh, KEEP.mh, depth, KEEP.mw)));
+        });
+        return pieces;
+    };
+    const placed = P(lay(KEEP.bh, KEEP.bw));
     // Its own stone, so it alone can glow white while it forms and from within when it parts.
     const mat = mats.stone.clone();
     mat.emissive = new THREE.Color(0xdfe8ff);
@@ -199,7 +204,8 @@ export function castle(mats: Mats, phone = false): Built {
     const look = keepStone(mat);
     const lifted = lifting(assemble(placed, mat, 1, true, SQUARED), placed);
     const stone = lifted.assembly;
-    const lines = outlineOf(placed);
+    // Drawn in bigger blocks than it is built of: the small ones' edges would fill in solid white.
+    const lines = outlineOf(P(lay(KEEP.mh, KEEP.mw)));
     const net = survey();
     const inner = keepCore(S);
     // Snow blown up against the walls.
