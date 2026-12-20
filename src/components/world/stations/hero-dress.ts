@@ -27,6 +27,69 @@ function glows(mats: Mats, at: number[][]) {
     return new THREE.Points(geo, mat);
 }
 
+/** The dressing without its stepped roof: every triangle wholly above `y` and off the spire's axis (radius `spire`) dropped. */
+function unroofed(geo: THREE.BufferGeometry, y: number, spire: number) {
+    const p = geo.attributes.position!;
+    const src = geo.index!.array;
+    const keep: number[] = [];
+    for (let i = 0; i < src.length; i += 3) {
+        const t = [src[i]!, src[i + 1]!, src[i + 2]!];
+        const roofed = t.every((k) => p.getY(k) >= y) && t.some((k) => Math.hypot(p.getX(k), p.getZ(k)) > spire);
+        if (!roofed) keep.push(...t);
+    }
+    const out = geo.clone();
+    out.setIndex(keep);
+    return out;
+}
+
+/**
+ * Slate laid in courses on a smooth roof, each slate its own shade with the shadow of the one above along its foot,
+ * and snow lying in drifts across them rather than on every course. Forms top-down with the keep (uIntro).
+ */
+function slateRoof(form: THREE.IUniform) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x5a6370, roughness: 0.8, side: THREE.DoubleSide });
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uIntro = form;
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vRoof;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoof = position;");
+        shader.fragmentShader = shader.fragmentShader
+            .replace(
+                "#include <common>",
+                `#include <common>
+uniform float uIntro;
+varying vec3 vRoof;
+${FORM}
+float rh(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
+float rnoise(vec2 x) {
+    vec2 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + 1.0), f.x), f.y);
+}`,
+            )
+            .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\nfloat form = formAt(vRoof.y + (${FLOOR.toFixed(2)}));\nif (form > 0.9999) discard;`)
+            .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
+// Round the roof (arc length) and up it: courses about 4 cm high, each other one set over by half a slate.
+float row = vRoof.y * 24.0;
+float across = atan(vRoof.z, vRoof.x) * length(vRoof.xz) * 34.0 + step(0.5, fract(row * 0.5)) * 0.5;
+vec2 slate = vec2(floor(across), floor(row));
+float lip = fract(row);
+float shade = (0.82 + 0.3 * rh(slate)) * mix(0.5, 1.0, smoothstep(0.0, 0.3, lip)) * mix(0.75, 1.0, smoothstep(0.0, 0.08, abs(fract(across) - 0.5) * 2.0 - 0.9 + 0.08));
+// Snow: a dusting over all of it, thicker in soft streaks down the slope (where it slid and caught) and along each
+// slate's foot; the slates still show through.
+vec2 at = vec2(atan(vRoof.z, vRoof.x) * 6.0, vRoof.y * 3.0);
+float drift = rnoise(at * 1.3) * 0.6 + rnoise(at * 3.7 + 3.1) * 0.4;
+float snow = 0.18 + 0.34 * smoothstep(0.35, 0.85, drift) + (1.0 - smoothstep(0.0, 0.2, lip)) * 0.16;
+diffuseColor.rgb = mix(diffuseColor.rgb * shade, vec3(0.8, 0.84, 0.9), clamp(snow, 0.0, 1.0));`,
+            )
+            .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += form * vec3(0.5, 0.7, 1.0) * 1.2;");
+    };
+    mat.customProgramCacheKey = () => "hero-slate";
+    return mat;
+}
+
 /**
  * The keep's roofs, gatehouse and windows, forming top-down with its stone (`form`: keepStone's uIntro). tick(time, t):
  * t in seconds since the keep was first shown; its windows are lit once the stone has set. `hold` is told where the panes
@@ -66,16 +129,27 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
     group.add(flag, glow);
     loadDressing().then(
         (set) => {
-            const add = (name: string, m: THREE.Material, x = 0, z = 0) => {
-                const mesh = new THREE.Mesh(geoOf(set, name), m);
+            const add = (name: string, m: THREE.Material, x = 0, z = 0, geo = geoOf(set, name)) => {
+                const mesh = new THREE.Mesh(geo, m);
                 mesh.position.set(x, 0, z);
                 mesh.castShadow = mesh.receiveShadow = m === mat;
                 group.add(mesh);
             };
-            add("keepDress", mat);
+            add("keepDress", mat, 0, 0, unroofed(geoOf(set, "keepDress"), 2.38, 0.07));
             add("keepPanes", panes);
+            const towerBase = unroofed(geoOf(set, "towerRoof"), 1.45, 0.06);
+            // Slate roofs, smooth under their courses: the keep's a pyramid on its square, the towers' cones.
+            const roof = slateRoof(form);
+            const keepRoof = new THREE.Mesh(new THREE.ConeGeometry(0.449 * Math.SQRT2, 1.18, 4, 1, true).rotateY(Math.PI / 4).translate(0, 2.38 + 0.59, 0), roof);
+            const towerRoof = new THREE.ConeGeometry(0.47, 1.3, 64, 1, true).translate(0, 1.45 + 0.65, 0);
+            keepRoof.castShadow = keepRoof.receiveShadow = true;
+            group.add(keepRoof);
             for (const [x, z] of corners) {
-                add("towerRoof", mat, x, z);
+                add("towerRoof", mat, x, z, towerBase);
+                const cone = new THREE.Mesh(towerRoof, roof);
+                cone.position.set(x, 0, z);
+                cone.castShadow = cone.receiveShadow = true;
+                group.add(cone);
                 add("towerPanes", panes, x, z);
             }
             const at = (name: string, x = 0, z = 0) => {

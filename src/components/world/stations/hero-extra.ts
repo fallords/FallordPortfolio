@@ -349,7 +349,9 @@ void main() {
  * the openings when blocks lift or part. Brightest round the pointer's heat (uHot), all of it bright while the keep
  * forms and as it parts. One draw call.
  */
-export const KEEP = { bh: 0.2, bw: 0.36, depth: 0.3, keep: 22, tower: 15, wall: 8 }; // the blocks' size and how many courses each part is high
+// The blocks' size and how many courses each part is high: small, long ashlar, as a real keep's courses are, and
+// the merlons (mh, mw) big blocks of their own.
+export const KEEP = { bh: 0.1, bw: 0.28, depth: 0.3, keep: 44, tower: 30, wall: 16, mh: 0.2, mw: 0.36 };
 export function keepCore(S: number) {
     const parts: THREE.BufferGeometry[] = [];
     const wall = (a: [number, number], b: [number, number], y0: number, y1: number) => {
@@ -612,8 +614,8 @@ vRoughnessMapUv += jit;
                 `#include <begin_vertex>
 vBox = position;
 vLN = objectNormal;
-// Each block its own tone: some fresher and paler, some weathered dark.
-vTone = 0.72 + 0.5 * fract(float(gl_InstanceID) * 0.7548777 + 0.31);
+// Each block its own tone, a little paler or darker: enough to read as stone, not a checkerboard.
+vTone = 0.88 + 0.2 * fract(float(gl_InstanceID) * 0.7548777 + 0.31);
 vKeep = (instanceMatrix * vec4(transformed, 1.0)).xyz;
 vKN = normalize(mat3(instanceMatrix) * objectNormal);`,
             );
@@ -643,12 +645,15 @@ form += clamp(form * tri * 13.0, 0.0, 1.0);`,
                 "#include <color_fragment>",
                 `// The instance colour's grey is the block's shade; how far its blue runs over its red is how far it is lifted.
 // Its green over its red is the heat of the pointer near it.
+// A grey over 2 marks a block open to the sky (its shade a third of it): only those carry snow on their tops.
 float lift = 0.0;
 float heat = 0.0;
+float exposed = 0.0;
 #ifdef USE_COLOR
 lift = clamp((vColor.b - vColor.r) * 4.0, 0.0, 1.0);
 heat = clamp((vColor.g - vColor.r) * 4.0, 0.0, 1.0);
-diffuseColor.rgb *= vColor.r;
+exposed = step(2.0, vColor.r);
+diffuseColor.rgb *= vColor.r / mix(1.0, 3.0, exposed);
 #endif
 // How near the block's edge this point is (1 on an edge): the seams, where frost gathers.
 vec3 ab = abs(vBox) * 2.0;
@@ -659,14 +664,14 @@ diffuseColor.rgb *= vTone * vec3(0.95, 0.98, 1.04);
 diffuseColor.rgb *= (1.0 - seam * 0.5) * mix(0.62, 1.0, smoothstep(-0.5, 0.15, vBox.y)) * mix(0.7, 1.0, smoothstep(${F}, ${F} + 1.2, vKeep.y));
 // Frost: a thin rime in the joints, snow on the faces turned to the sky.
 float speck = 0.6 + 0.4 * sin(vKeep.x * 41.0 + vKeep.y * 23.0 + vKeep.z * 37.0);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.9), smoothstep(0.9, 1.0, mid) * 0.35 * speck + smoothstep(0.6, 0.9, vKN.y) * 0.6);`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.9), smoothstep(0.9, 1.0, mid) * 0.1 * speck + smoothstep(0.6, 0.9, vKN.y) * 0.6 * exposed);`,
             )
             .replace(
                 "#include <emissivemap_fragment>",
                 `#include <emissivemap_fragment>
 vec3 blue = vec3(0.5, 0.7, 1.0);
 totalEmissiveRadiance += form * blue * 1.2;
-totalEmissiveRadiance += blue * smoothstep(0.9, 1.0, mid) * (0.05 + 0.2 * (sin(vKeep.x * 2.0 - uTime + 3.2) * 0.5 + 0.5));
+totalEmissiveRadiance += blue * smoothstep(0.9, 1.0, mid) * (0.02 + 0.08 * (sin(vKeep.x * 2.0 - uTime + 3.2) * 0.5 + 0.5));
 totalEmissiveRadiance += blue * lift * (0.4 + seam) * 1.4;
 // The faces a block shares with its neighbours (its ends, top and bottom: not its front or back) and its edges light
 // white near the pointer, so the joints opening round a lifted block shine from within.

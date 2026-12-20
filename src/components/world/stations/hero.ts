@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, ASHLAR, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
+import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
 import { smokeFrom, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, KEEP, revealed, standing, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
 import { keepDress, settlement } from "./hero-dress";
+
+// Squared stone with sharp arrises: a rounded block reads as a toy brick. The joints are the shader's (keepStone).
+const SQUARED = new THREE.BoxGeometry(1, 1, 1);
 
 /**
  * The keep's blocks, moved here rather than by the kit, as igloo's are:
@@ -44,6 +47,7 @@ function lifting(a: Assembly, pieces: Piece[]) {
     const bounce = new Float32Array(n);
     const lift = new Float32Array(n);
     const heat = new Float32Array(n);
+    const moved = new Uint8Array(n);
     const ray = new THREE.Ray();
     const at = new THREE.Vector3();
     const q = new THREE.Quaternion();
@@ -114,6 +118,10 @@ function lifting(a: Assembly, pieces: Piece[]) {
             active = any;
             for (let i = 0; i < n; i++) {
                 const d = lift[i]!;
+                // Only the blocks out of place, or just back in it, are composed again: most of the keep stands still.
+                const off = d > 1e-4 || heat[i]! > 1e-3;
+                if (!off && !moved[i]) continue;
+                moved[i] = off ? 1 : 0;
                 at.copy(pos[i]!).addScaledVector(out[i]!, d * 1.2);
                 at.y += d * 0.25;
                 now[i]!.copy(at);
@@ -149,9 +157,12 @@ export function castle(mats: Mats, phone = false): Built {
         [K, K],
         [-K, K],
     ];
+    // The blocks open to the sky (the top course and the merlons) are marked by a shade over 2, which keepStone reads
+    // as snow on their tops; the rest have a course over them, so their tops, seen through the joints, stay bare.
+    const open = (ps: Piece[], above = -1e9) => ps.map((p) => (p.y > above ? { ...p, shade: 3 } : p));
     keep.forEach((a, i) => {
         const b = keep[(i + 1) % 4]!;
-        pieces.push(...wallOf(a, b, 0, KEEP.keep, bw, bh, depth), ...crenelsOf(a, b, KEEP.keep * bh, bh, depth, bw));
+        pieces.push(...open(wallOf(a, b, 0, KEEP.keep, bw, bh, depth), (KEEP.keep - 1) * bh), ...open(crenelsOf(a, b, KEEP.keep * bh, KEEP.mh, depth, KEEP.mw)));
     });
     const T = 2.1;
     const corners: [number, number][] = [
@@ -160,8 +171,15 @@ export function castle(mats: Mats, phone = false): Built {
         [T, T],
         [-T, T],
     ];
-    // Each tower with a wider battlement standing out round its head.
-    corners.forEach(([x, z]) => pieces.push(...towerOf(x, z, 0.6, 0, KEEP.tower, bh, bw, depth), ...towerOf(x, z, 0.7, (KEEP.tower - 1) * bh, 2, bh, bw, depth)));
+    // Each tower with a wider battlement standing out round its head: four full courses, then big merlons.
+    const head = (KEEP.tower + 2) * bh;
+    corners.forEach(([x, z]) =>
+        pieces.push(
+            ...towerOf(x, z, 0.6, 0, KEEP.tower, bh, bw, depth),
+            ...open(towerOf(x, z, 0.7, (KEEP.tower - 2) * bh, 4, bh, bw, depth).filter((p) => p.y < head), head - bh),
+            ...open(towerOf(x, z, 0.7, head, 0, KEEP.mh, KEEP.mw, depth)),
+        ),
+    );
     corners.forEach((a, i) => {
         const b = corners[(i + 1) % 4]!;
         // Stop short of the towers' walls.
@@ -171,7 +189,7 @@ export function castle(mats: Mats, phone = false): Built {
         const b2: [number, number] = [b[0] - dx, b[1] - dz];
         const front = i === 2; // the wall facing the camera, with its gate
         const wall = wallOf(a2, b2, 0, KEEP.wall, bw, bh, depth).filter((p) => !(front && Math.abs(p.x) < 0.42 && p.y < 1.0));
-        pieces.push(...wall, ...crenelsOf(a2, b2, KEEP.wall * bh, bh, depth, bw));
+        pieces.push(...open(wall, (KEEP.wall - 1) * bh), ...open(crenelsOf(a2, b2, KEEP.wall * bh, KEEP.mh, depth, KEEP.mw)));
     });
     const placed = P(pieces);
     // Its own stone, so it alone can glow white while it forms and from within when it parts.
@@ -179,7 +197,7 @@ export function castle(mats: Mats, phone = false): Built {
     mat.emissive = new THREE.Color(0xdfe8ff);
     mat.emissiveIntensity = 0;
     const look = keepStone(mat);
-    const lifted = lifting(assemble(placed, mat, 1, true, ASHLAR), placed);
+    const lifted = lifting(assemble(placed, mat, 1, true, SQUARED), placed);
     const stone = lifted.assembly;
     const lines = outlineOf(placed);
     const net = survey();

@@ -108,8 +108,6 @@ export type Assembly = {
 };
 
 export const BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.14);
-/** A cheaper, sharper block, for a wall of very many small ones. */
-export const ASHLAR = new RoundedBoxGeometry(1, 1, 1, 1, 0.07);
 
 /**
  * Many hewn blocks as one instanced mesh, each a little off true and of its own shade. They come into place the
