@@ -5,7 +5,7 @@ import { stoneMaps } from "./dais";
 
 /*
  * Large cut stones with worn, chipped edges and a thin gap between one and the next, where a cold light shows, as in
- * igloo.inc's blocks: the banners' pier (pier) and the certificates' pillar (course).
+ * igloo.inc's blocks: the winding stair (experience.ts lays its own) and the certificates' pillar (course).
  */
 
 type Stone = {
@@ -111,7 +111,8 @@ function hewn(s: Stone, seed: number, fine: number) {
     return g;
 }
 
-const build = (stones: Stone[], seed: number, fine: number) => mergeGeometries(stones.map((s, i) => hewn(s, seed + i, fine)));
+/** Stones cut and laid as one piece. */
+export const lay = (stones: Stone[], seed: number, fine: number) => mergeGeometries(stones.map((s, i) => hewn(s, seed + i, fine)));
 
 /**
  * The stone itself: the keep's, in the keep's grey, darker toward its joints, rimed on top, with the light in the gaps.
@@ -166,28 +167,6 @@ totalEmissiveRadiance += vec3(0.62, 0.78, 1.0) * ((1.0 - face) * (0.22 + vLift *
 /** What shines out through the gaps: a plain body of light just behind the stones' faces. */
 export const gapLight = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.88, 1.15) });
 
-/** The banners' pier, standing on y 0: a moulded plinth, drums of three stones turned from course to course, a plain
- * cap over the crown of iron, and the broken start of what it once carried. */
-export function pier(phone: boolean) {
-    const stones: Stone[] = [];
-    const G = 0.016; // the joints
-    let y = 0;
-    const ring = (r: number, h: number, n: number, turn: number, d: number, give = 0, skip = -1, broken = 0) => {
-        for (let i = 0; i < n; i++) {
-            if (i === skip) continue;
-            stones.push({ w: ((Math.PI * 2) / n) * r - G, h: h - G, d, y: y + h / 2, r, a: ((i + turn) / n) * Math.PI * 2, give, broken: broken * (0.4 + hash(i, 8)) });
-        }
-        y += h;
-    };
-    ring(0.78, 0.2, 6, 0, 0.4);
-    ring(0.63, 0.16, 5, 0.3, 0.3);
-    const COURSES = 5;
-    for (let k = 0; k < COURSES; k++) ring(0.48, 0.56, 3, k * 0.5 + 0.15, 0.26, k > 2 ? 0.07 + 0.03 * k : 0);
-    ring(0.6, 0.22, 5, 0.1, 0.34, 0.1);
-    ring(0.48, 0.5, 3, 0.4, 0.26, 0.12, 1, 0.3);
-    return { geo: build(stones, 11, phone ? 0.16 : 0.08), top: y };
-}
-
 /** One course of the certificates' pillar, its middle on the origin: the block a frame hangs on, and a band of three
  * under it. `gap` is the height of the whole. Only the block comes forward. */
 export function course(gap: number, phone: boolean) {
@@ -202,7 +181,7 @@ export function course(gap: number, phone: boolean) {
         stones.push({ w: w - G, h: bh - G, d: D + 0.07, x: x + w / 2, y: -gap / 2 });
         x += w;
     }
-    return { geo: build(stones, 5, phone ? 0.2 : 0.12), face: D / 2, W, D };
+    return { geo: lay(stones, 5, phone ? 0.2 : 0.12), face: D / 2, W, D };
 }
 
 /** A desk of cut stone for a book: the foot, standing on y 0, its stones parted by lit joints, and in the book's own
@@ -221,5 +200,5 @@ export function desk(phone: boolean) {
         { w: 1.56, h: 0.17, d: 1.06, y: -0.087 },
         { w: 1.5, h: 0.09, d: 0.07, y: 0.03, z: 0.47 },
     ];
-    return { base: build(base, 31, fine), slab: build(slab, 41, fine) };
+    return { base: lay(base, 31, fine), slab: lay(slab, 41, fine) };
 }

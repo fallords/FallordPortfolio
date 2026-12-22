@@ -1,10 +1,9 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
 
 /*
- * What keeps the hero alive once the keep has formed: the moor round it (drifts, the mountains behind),
+ * What keeps the hero alive once the keep has formed: the moor round it (its mist and drifts),
  * the wind (spindrift skimming the ground) and smoke from the keep.
  */
 
@@ -63,7 +62,7 @@ export const SKY_LOW = new THREE.Color(0x868c9d);
 export const SKY_HIGH = new THREE.Color(0xb3b9c8);
 
 /*
- * The moor's height round the keep, baked in Blender with the moor (public/hero/ground-height.png, set by moor()), for
+ * The moor's height round the keep, worked out with the moor (public/hero/moor-low.png, set by moor()), for
  * what skims over it in a shader (the spindrift): a square GROUND_SPAN wide centred on the keep, 0..1 standing for
  * GROUND_LOW to GROUND_LOW + GROUND_RANGE. Until it has loaded it reads as level ground.
  */
@@ -100,7 +99,7 @@ export function snowDrifts() {
         p.setY(i, -0.35 + Math.max(bank, round) * windward * lumpy);
     }
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xd5dbe3, roughness: 1 }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xd5dbe3, reflectivity: 0 }));
     mesh.receiveShadow = true;
     mesh.position.y = FLOOR;
     return {
@@ -169,69 +168,6 @@ float falloffSmooth(float x, float s, float e, float m, float p) {
     return smoothstep(q + mm, q, x);
 }
 float formAt(float y) { return 1.0 - falloffSmooth(y, 2.3, ${FLOOR.toFixed(2)} - 0.35, 0.8, uIntro); }`;
-
-/**
- * The dressing of the moor round the keep, in world space: a range of mountains behind fading into the mist, and the
- * numerals of the opening. The mountains dissolve in at the end of the reveal.
- */
-export function moorDressing(phone: boolean, shared: Shared) {
-    const group = new THREE.Group();
-    // The mountains behind the keep: sharp crests, snow on the gentle slopes, dark rock on the steep, the mist thick
-    // at their feet and thinner at the tops, so they stand as pale shapes rather than vanishing in the fog. Raised and
-    // worn down by running water in Blender (mountains.glb), so ridges, gullies and fans lie as they do on real ones.
-    const mountMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 1 });
-    mountMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uReveal = shared.reveal;
-        shader.uniforms.uWind = shared.wind;
-        shader.uniforms.tWind = { value: shared.windMap };
-        shader.uniforms.uSkyLow = { value: SKY_LOW };
-        shader.uniforms.uSkyHigh = { value: SKY_HIGH };
-        shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vMW;\nvarying float vMUp;\nvarying vec3 vClip;")
-            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMUp = normal.y;")
-            .replace("#include <project_vertex>", "#include <project_vertex>\nvClip = gl_Position.xyw;");
-        shader.fragmentShader = shader.fragmentShader
-            .replace(
-                "#include <common>",
-                `#include <common>\nvarying vec3 vMW;\nvarying float vMUp;\nvarying vec3 vClip;\nuniform float uReveal;\nuniform float uWind;\nuniform sampler2D tWind;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;`,
-            )
-            .replace("#include <fog_pars_fragment>", `#include <fog_pars_fragment>${SKY_FOG}`)
-            .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (texture2D(tWind, vMW.xz * 0.03).r * 50.0 + 30.0 > uReveal) discard;")
-            .replace("#include <color_fragment>", `#include <color_fragment>
-// Snow lies where the slope lets it, broken up at three scales so it runs down the gullies in streaks and the rock comes
-// through on the ribs; the rock itself banded, as it beds.
-float n1 = texture2D(tWind, vMW.xz * 0.05 + vMW.y * 0.02).r - 0.5;
-float n2 = texture2D(tWind, vec2(vMW.x * 0.31 + vMW.z * 0.12, vMW.y * 0.09)).r - 0.5;
-float n3 = texture2D(tWind, vec2(vMW.x + vMW.z * 0.5, vMW.y) * 0.45).r - 0.5;
-float lies = smoothstep(0.5, 0.66, vMUp + n1 * 0.35 + n2 * 0.5 + n3 * 0.3);
-float bed = 0.8 + 0.5 * texture2D(tWind, vec2((vMW.x + vMW.z) * 0.03, vMW.y * 0.33 + n1 * 0.6)).r + n3 * 0.5;
-diffuseColor.rgb *= mix(vec3(0.17, 0.185, 0.215) * bed, vec3(1.0), lies);`)
-            .replace(
-                "#include <fog_fragment>",
-                `// Snow blown off the slopes: two scrolling noises multiplied, strongest low down, on the lit snow.
-float sheen = texture2D(tWind, vMW.xz * 0.02 + vMW.xy * 0.02 - uWind * vec2(0.025, 0.03)).r;
-sheen *= texture2D(tWind, vMW.xz * 0.03 + vMW.xy * 0.03 - uWind * vec2(0.018, 0.0225)).r;
-sheen *= (1.0 - smoothstep(${FLOOR.toFixed(2)}, 8.0, vMW.y)) * diffuseColor.r * 2.0;
-gl_FragColor.rgb += sheen;
-// Misted toward the sky, more at the feet than the tops, never all the way, so they stand as pale shapes.
-gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), min(hazeAt(vFogDepth, vMW.y), mix(0.9, 0.6, smoothstep(-1.0, 10.0, vMW.y))));`,
-            );
-    };
-    mountMat.customProgramCacheKey = () => "hero-mountains";
-    new GLTFLoader().load(
-        phone ? "/hero/mountains-phone.glb" : "/hero/mountains.glb",
-        (gltf) => {
-            const geo = (gltf.scene.getObjectByName("mountains") as THREE.Mesh).geometry;
-            geo.computeVertexNormals();
-            group.add(new THREE.Mesh(geo, mountMat));
-        },
-        undefined,
-        () => {}, // without them the moor ends in the mist
-    );
-
-    group.add(numerals(shared));
-    return group;
-}
 
 /**
  * igloo's boot: a net of white hairline triangles spreading out across the whole picture from the keep, small numerals
@@ -444,7 +380,7 @@ function numeralAtlas() {
  * the wave nears it, counts up as the wave passes, at half strength, and goes. The work is in the shader; when the
  * wave is done they are all zero-sized.
  */
-function numerals(shared: Shared, n = 260) {
+export function numerals(shared: Shared, n = 260) {
     const pos = new Float32Array(n * 3);
     const seed = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -491,21 +427,22 @@ void main() {
 }
 
 /**
- * Flakes in the air, as igloo's: thousands of tiny chips turning on all three axes (so they glint), drifting with the
- * wind and falling, wrapped in a box round the keep, fading near its walls, near the box's sides, the ground, the
- * camera and the keep. All in the vertex shader; one draw call.
+ * Falling snow as a camera sees it. The flakes fill a box that goes with the camera (each keeps its place in the world
+ * and comes round again on the far side), so it snows as thickly near as far. The big ones fall faster than the fine;
+ * the gusts carry them all, in eddies that neighbours share. Each is a soft ragged clump: out of focus close to the
+ * lens, drawn out along its way across the picture as a shutter leaves it, and never under a pixel and a half (it
+ * pales instead), so the far ones do not flicker. All in the vertex shader; one draw call.
  */
-export function flakes(n = 2200) {
-    const plane = new THREE.PlaneGeometry(1, 1);
+export function flakes(n: number) {
+    const plane = new THREE.PlaneGeometry(2, 2);
     const geo = new THREE.InstancedBufferGeometry();
     geo.index = plane.index;
     geo.setAttribute("position", plane.attributes.position!);
-    geo.setAttribute("uv", plane.attributes.uv!);
     const seed = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) seed.set([hash(i, 91), hash(i, 92), hash(i, 93), hash(i, 94)], i * 4);
     geo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 4));
     geo.instanceCount = n;
-    const uniforms = { uTime: { value: 0 }, uOpacity: { value: 0 } };
+    const uniforms = { uTime: { value: 0 }, uOpacity: { value: 0 }, uSize: { value: new THREE.Vector2(1, 1) } };
     const mat = new THREE.ShaderMaterial({
         uniforms,
         transparent: true,
@@ -513,50 +450,67 @@ export function flakes(n = 2200) {
         vertexShader: `
 uniform float uTime;
 uniform float uOpacity;
+uniform vec2 uSize; // of the picture, in pixels
 attribute vec4 aSeed;
+varying vec2 vQ;
 varying float vA;
-varying float vShade;
-varying vec2 vUv;
-mat3 turn(vec3 a) {
-    vec3 s = sin(a);
-    vec3 c = cos(a);
-    mat3 x = mat3(1.0, 0.0, 0.0, 0.0, c.x, s.x, 0.0, -s.x, c.x);
-    mat3 y = mat3(c.y, 0.0, -s.y, 0.0, 1.0, 0.0, s.y, 0.0, c.y);
-    mat3 z = mat3(c.z, s.z, 0.0, -s.z, c.z, 0.0, 0.0, 0.0, 1.0);
-    return x * y * z;
-}
+varying float vSoft;
+varying float vPh;
+${GUST}
 void main() {
-    const vec3 BOX = vec3(25.0, 10.0, 25.0);
-    vec3 p = aSeed.xyz * BOX + vec3(${(WIND.x * 0.6).toFixed(3)}, -0.35, ${(WIND.y * 0.6).toFixed(3)}) * uTime;
-    p.x += sin(uTime * 0.7 + aSeed.w * 6.28) * 0.4;
-    p.z += cos(uTime * 0.5 + aSeed.w * 9.0) * 0.3;
-    p = mod(p, BOX);
+    const vec3 BOX = vec3(24.0, 13.0, 24.0);
+    float big = aSeed.w * aSeed.w; // many fine flakes, few big ones
+    float fall = 0.55 + 0.5 * big + 0.25 * fract(aSeed.w * 37.0);
+    vec3 p = aSeed.xyz * BOX;
+    p.y -= fall * uTime;
+    p.xz += vec2(${WIND.x}, ${WIND.y}) * drift(uTime) * (0.75 - 0.2 * big);
+    // The box stands before the camera: its middle 9 ahead.
+    vec3 ahead = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+    vec3 low = cameraPosition + ahead * 9.0 - BOX * 0.5;
+    p = mod(p - low, BOX);
     vec3 edge = min(p, BOX - p);
-    p -= BOX * 0.5;
-    p.y += ${FLOOR.toFixed(2)} + 5.0;
-    p.z += 2.0;
-    mat3 R = turn(vec3(uTime * (0.8 + aSeed.w), uTime * 1.1 + aSeed.x * 6.0, uTime * 0.6 + aSeed.z * 6.0));
-    vec3 n = R * vec3(0.0, 0.0, 1.0);
-    vec4 mv = modelViewMatrix * vec4(p + R * vec3(position.xy * 0.05, 0.0), 1.0);
+    p += low;
+    // Eddies, wide and slow, and each flake's own flutter.
+    float ph = aSeed.x * 6.283 + aSeed.w * 40.0;
+    p += 0.22 * vec3(sin(p.y * 0.9 + p.z * 0.5 + uTime * 0.7), 0.5 * sin(p.x * 0.8 + uTime * 0.6), cos(p.y * 0.8 + p.x * 0.6 + uTime * 0.5));
+    p.xz += 0.05 * vec2(sin(uTime * (1.3 + aSeed.y) + ph), cos(uTime * (1.1 + aSeed.z) + ph));
+    vec4 mv = viewMatrix * vec4(p, 1.0);
+    float depth = max(-mv.z, 0.05);
+    float px = projectionMatrix[1][1] * uSize.y * 0.5 / depth; // pixels to a unit, at this depth
+    float r = mix(0.007, 0.019, big) * px;
+    float blur = abs(1.0 / depth - 0.11) * uSize.y * 0.011; // sharp about the keep
+    float wide = max(r + blur, 0.75);
+    vec3 v = mat3(viewMatrix) * vec3(${WIND.x} * gustAt(uTime) * 0.7, -fall, ${WIND.y} * gustAt(uTime) * 0.7);
+    vec2 way = (v.xy + mv.xy / depth * v.z) * px * 0.02; // how far it goes while the shutter is open
+    float far = length(way);
+    vec2 d = far > 1e-3 ? way / far : vec2(0.0, 1.0);
+    float along = wide + min(far * 0.5, wide * 2.5);
+    mv.xy += (d * position.y * along + vec2(d.y, -d.x) * position.x * wide) / px;
     gl_Position = projectionMatrix * mv;
-    vUv = uv;
-    float depth = -mv.z;
-    vShade = mix(1.0, 0.75, clamp(depth / 25.0, 0.0, 1.0)) * (0.65 + 0.35 * abs(n.y));
-    float fz = 0.04 * depth;
-    vA = uOpacity * smoothstep(0.0, 2.0, min(min(edge.x, edge.z), edge.y)) * smoothstep(0.0, 2.0, p.y - ${FLOOR.toFixed(2)})
-        * smoothstep(0.6, 3.0, depth) * smoothstep(1.6, 2.6, length(p.xz)) * exp(-fz * fz);
+    vQ = position.xy;
+    vPh = ph;
+    vSoft = clamp(0.45 + blur / wide, 0.0, 1.0);
+    // The same light, spread over what it covers.
+    float spread = min(1.0, r * r * 1.6 / (wide * along));
+    float fz = 0.045 * depth;
+    vA = uOpacity * max(spread, 0.05) * smoothstep(0.0, 1.5, min(min(edge.x, edge.z), edge.y)) * smoothstep(0.5, 1.6, depth) * exp(-fz * fz);
 }`,
         fragmentShader: `
+varying vec2 vQ;
 varying float vA;
-varying float vShade;
-varying vec2 vUv;
+varying float vSoft;
+varying float vPh;
 void main() {
-    if (vA < 0.004 || length(vUv - 0.5) > 0.5) discard;
-    gl_FragColor = vec4(vec3(vShade), vA * 0.9);
+    float a = atan(vQ.y, vQ.x);
+    float r = length(vQ) * (1.0 + (0.14 * sin(a * 3.0 + vPh) + 0.09 * sin(a * 5.0 - vPh * 1.7)) * (1.0 - vSoft * 0.6));
+    float body = 1.0 - smoothstep(1.0 - vSoft, 1.0, r);
+    gl_FragColor = vec4(0.80, 0.84, 0.91, body * vA * 0.95);
 }`,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    mesh.onBeforeRender = (renderer) => void renderer.getDrawingBufferSize(uniforms.uSize.value);
     return {
         mesh,
         tick: (time: number, t: number) => {
@@ -751,6 +705,8 @@ void main() {
     float fz = 0.04 * mv.z;
     float fog = exp(-fz * fz);
     float pulse = 0.5 + 0.5 * sin(uTime * (0.6 + aSeed.w * 0.3) + aSize.z * 6.28);
+    // Only over the level: on a slope the flat wisps would float off it.
+    ends *= 1.0 - smoothstep(${(FLOOR + 0.2).toFixed(2)}, ${(FLOOR + 1).toFixed(2)}, ground);
     vA = uOpacity * ends * fog * clamp(0.3 + g * 0.4 + pulse * 0.3, 0.0, 1.0);
 }`,
         fragmentShader: `
@@ -770,7 +726,7 @@ void main() {
     v *= texture2D(tNoise, uv * 4.0 + vec2(-t * 1.3, -t * 0.4)).r;
     v *= texture2D(tNoise, uv * 6.0 + vec2(-t * 1.9, t * 0.2)).r;
     float a = min(1.0, pow(v * 5.0, 2.0)); // our noise is darker than igloo's, hence 5 and a softer power
-    gl_FragColor = vec4(0.95, 0.97, 1.0, a * body * vA);
+    gl_FragColor = vec4(0.72, 0.77, 0.87, a * body * vA * 0.6); // a veil over the snow, hardly paler than it
 }`,
     });
     const mesh = new THREE.Mesh(geo, mat);

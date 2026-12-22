@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
-import { smokeFrom, moorDressing, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, KEEP, revealed, standing, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+import { smokeFrom, numerals, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, KEEP, revealed, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
 import { keepDress, settlement } from "./hero-dress";
 
 // Squared stone with sharp arrises: a rounded block reads as a toy brick. The joints are the shader's (keepStone).
@@ -48,6 +47,11 @@ function lifting(a: Assembly, pieces: Piece[]) {
     const lift = new Float32Array(n);
     const heat = new Float32Array(n);
     const moved = new Uint8Array(n);
+    // What never changes for a block, worked out once: thousands of them are gone through every frame.
+    const swing = Float32Array.from({ length: n }, (_, i) => 0.03 * (0.5 + 1.5 * hash(i, 73)));
+    const beat = Float32Array.from({ length: n }, (_, i) => hash(i, 71) * 12.342);
+    const wave = Float32Array.from({ length: n }, (_, i) => 0.3 * hash(i, 72));
+    const turn = Float32Array.from({ length: n }, (_, i) => hash(i, 82) * 30);
     const ray = new THREE.Ray();
     const at = new THREE.Vector3();
     const q = new THREE.Quaternion();
@@ -70,6 +74,7 @@ function lifting(a: Assembly, pieces: Piece[]) {
         /** The blocks the pointer has lifted most, for the numerals. */
         hottest: (k: number) =>
             Array.from(heat.keys())
+                .filter((i) => heat[i]! > 0.01)
                 .sort((x, y) => heat[y]! - heat[x]!)
                 .slice(0, k),
         point: (r: THREE.Ray | null) => {
@@ -91,17 +96,21 @@ function lifting(a: Assembly, pieces: Piece[]) {
             const k3 = 1 - Math.exp(-dt * 5);
             let any = false;
             let sum = 0;
+            const breath = (Math.cos(-time) * 0.5 + 0.5) * idling;
             hot.set(0, 0, 0);
             hotAmount = 0;
             for (let i = 0; i < n; i++) {
                 const b = pieces[i]!;
-                const breathe = 0.06 * (Math.sin(-time * 2 + b.x * 3) * 0.5 + 0.5) * (Math.cos(-time) * 0.5 + 0.5) * (0.5 + 1.5 * hash(i, 73)) * 0.5 * idling * idle[i]!;
+                const breathe = idle[i]! > 0 ? (Math.sin(-time * 2 + b.x * 3) * 0.5 + 0.5) * breath * swing[i]! * idle[i]! : 0;
                 let hover = 0;
                 let warm = 0;
                 if (pointing) {
-                    const d = Math.sqrt(ray.distanceSqToPoint(at.set(b.x, b.y, b.z)));
-                    hover = (1 - sm(0.25, 0.75, d)) * (0.5 + 0.3 * Math.sin(time + hash(i, 71) * 12.342) * hash(i, 72)) * 0.3 * reach[i]!;
-                    warm = 1 - sm(0.2, 1.0, d);
+                    const d2 = ray.distanceSqToPoint(at.set(b.x, b.y, b.z));
+                    if (d2 < 1) {
+                        const d = Math.sqrt(d2);
+                        hover = (1 - sm(0.25, 0.75, d)) * (0.5 + Math.sin(time + beat[i]!) * wave[i]!) * 0.3 * reach[i]!;
+                        warm = 1 - sm(0.2, 1.0, d);
+                    }
                 }
                 bounce[i]! += (Math.max(breathe, hover) - bounce[i]!) * k1;
                 lift[i]! += (bounce[i]! - lift[i]!) * k2;
@@ -116,20 +125,28 @@ function lifting(a: Assembly, pieces: Piece[]) {
             if (sum > 0) hot.divideScalar(sum);
             if (!any && !active) return;
             active = any;
+            let first = n;
+            let end = 0;
             for (let i = 0; i < n; i++) {
                 const d = lift[i]!;
                 // Only the blocks out of place, or just back in it, are composed again: most of the keep stands still.
                 const off = d > 1e-4 || heat[i]! > 1e-3;
                 if (!off && !moved[i]) continue;
                 moved[i] = off ? 1 : 0;
+                first = Math.min(first, i);
+                end = i + 1;
                 at.copy(pos[i]!).addScaledVector(out[i]!, d * 1.2);
                 at.y += d * 0.25;
                 now[i]!.copy(at);
-                q.setFromAxisAngle(axis[i]!, Math.cos(d * 2 + hash(i, 82) * 30) * d * 0.5).multiply(rot[i]!);
+                q.setFromAxisAngle(axis[i]!, Math.cos(d * 2 + turn[i]!) * d * 0.5).multiply(rot[i]!);
                 mesh.setMatrixAt(i, m.compose(at, q, size[i]!));
                 col[i * 3 + 1] = shade[i]! + heat[i]! * 0.25;
                 col[i * 3 + 2] = shade[i]! + Math.min(1, d * 3) * 0.25;
             }
+            if (end === 0) return;
+            // Only the stretch of blocks that changed goes to the card.
+            mesh.instanceMatrix.addUpdateRange(first * 16, (end - first) * 16);
+            mesh.instanceColor!.addUpdateRange(first * 3, (end - first) * 3);
             mesh.instanceMatrix.needsUpdate = true;
             mesh.instanceColor!.needsUpdate = true;
         },
@@ -217,7 +234,7 @@ export function castle(mats: Mats, phone = false): Built {
     const drift = spindrift(mats, phone ? 120 : 320);
     const smoke = smokeFrom(mats, [[0, FLOOR + 3.1, -0.15, 1]]);
     const dress = keepDress(mats, phone, look.uIntro, corners.map(([x, z]) => [x * S, z * S]), lifted.hold);
-    const air = flakes(phone ? 700 : 2200);
+    const air = flakes(phone ? 2000 : 7000);
     group.add(stone.mesh, inner.mesh, piled.mesh, lines, net.group, core, drift.mesh, smoke.points, dress.group, air.mesh);
 
     const total = lines.geometry.attributes.position!.count;
@@ -233,7 +250,7 @@ export function castle(mats: Mats, phone = false): Built {
     };
     return {
         group,
-        parts: [stone],
+        parts: [], // its blocks answer the pointer's ray themselves (lifting): no need to look for the one it hits
         tick: (time, t) => {
             // After the intro lifts: the survey lines, then the keep drawn as a wireframe block by block (0-2.4s), held,
             // the stone forming top-down over it with a lit edge (2.4-4.6s), the lines gone by 5.7s.
@@ -245,7 +262,7 @@ export function castle(mats: Mats, phone = false): Built {
             net.group.position.y = Math.sin(time * 0.11) * 0.25;
             // The wisps and the banners follow the world's wind, so the keep's own turn is undone for them.
             const spin = group.rotation.y;
-            drift.mesh.rotation.y = air.mesh.rotation.y = -spin;
+            drift.mesh.rotation.y = -spin;
             drift.tick(time, t);
             air.tick(time, t);
             smoke.tick(time, clamp01((t - 4.8) / 0.9), spin);
@@ -280,22 +297,42 @@ export function castle(mats: Mats, phone = false): Built {
 }
 
 /**
- * Where the baked maps lie on the moor. The moor was made in Blender (eroded hills, snow filling the hollows and blown
- * off the crests, drifts in the lee of the rocks, a trodden path to the gate) and its colour and normals baked over a
- * 96 m square round the keep. The texels are packed round the keep, each axis by x = c + s·sinh(k(t − t0)) for t
- * 0..1 across the map, so the near snow gets fine texels and the fog the coarse ones. The shader inverts this from the
- * world position: exact everywhere, where the decimated mesh's own texture coordinates would bend on big triangles.
+ * Where the land and its pictures lie. All of it, from the keep to the far mountains, is one stretch made by
+ * scripts/make-moor.py: furrowed by water down every slope, its colour, normals and unchanging light (hollows shut in,
+ * hills shading hills) worked out there as igloo's is. Net and texels are packed round the keep, each axis by
+ * x = c + s·sinh(k(t − t0)) for t 0..1 across the map, so the near snow gets fine ones and the mist the coarse. The
+ * shader inverts this from the world position. The numbers are the script's own (it prints them).
  */
-const WARP = { k: 4.5, x: { c: 1.5, s: 10.227212677666422, t0: 0.5067939639970462 }, z: { c: 3.0, s: 8.805004310967579, t0: 0.6248675091775164 } };
-const warpGLSL = (v: string, w: { c: number; s: number; t0: number }) => `(${w.t0.toFixed(6)} + asinh((${v} - ${w.c.toFixed(3)}) / ${w.s.toFixed(6)}) / ${WARP.k.toFixed(2)})`;
+const WARP = { x: { c: 1, s: 5, k: 6.608917, t0: 0.502219 }, z: { c: 3, s: 5, k: 5.447335, t0: 0.624582 } };
+const warpGLSL = (v: string, w: { c: number; s: number; k: number; t0: number }) => `(${w.t0.toFixed(6)} + asinh((${v} - ${w.c.toFixed(3)}) / ${w.s.toFixed(6)}) / ${w.k.toFixed(6)})`;
+const LAND = { n: 257, low: -6, range: 26 }; // GRID, LOW and RANGE of the script
+
+/** The land's net from its heights (moor-height.bin), every `skip`th point of it. */
+function landNet(heights: Uint16Array, skip: number) {
+    const n = (LAND.n - 1) / skip + 1;
+    const at = (w: { c: number; s: number; k: number; t0: number }, i: number) => w.c + w.s * Math.sinh(w.k * (i / (n - 1) - w.t0));
+    const pos = new Float32Array(n * n * 3);
+    const index: number[] = [];
+    for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+            const a = j * n + i;
+            pos.set([at(WARP.x, i), LAND.low + (heights[(j * LAND.n + i) * skip]! / 65535) * LAND.range, at(WARP.z, j)], a * 3);
+            // Nothing the camera over the keep never turns to: what lies behind it, or wide of even a very wide screen.
+            const seen = Math.abs(pos[a * 3]! - 1) < 6 + 1.25 * (17 - pos[a * 3 + 2]!);
+            if (i && j && seen) index.push(a - n - 1, a - 1, a, a - n - 1, a, a - n);
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    return geo;
+}
 
 /**
- * The moor: the keep on a low rise, level where it stands and falling away round it into wind-carved snow, boulders
- * and stones half sunk in it with drifts in their lee, a path trodden to the gate, eroded hills either side with dark
- * rock breaking through on the crests and the steep, rising into mountains behind, fading into mist. The ground and
- * its rocks are Blender's (public/hero/terrain.glb, a lighter one on a phone), loaded once; until they come, or if
- * they never do, the baked snow lies on a flat sheet. `length` (the path's) and `mats` are no longer needed: the moor
- * is only drawn at the keep, and its rocks bring their own colour.
+ * The moor: the keep on a low rise, level where it stands, falling away into worn hills that rise to mountains behind,
+ * each ridge paler in the mist. Until its heights come, or if they never do, its picture lies on a flat sheet. `mats`
+ * is for the hamlet.
  */
 export function moor(phone: boolean, windMap: THREE.Texture, mats: Mats) {
     const wind = { value: 0 };
@@ -307,13 +344,13 @@ export function moor(phone: boolean, windMap: THREE.Texture, mats: Mats) {
         tex.anisotropy = 8; // the snow is seen at a low slant
         return tex;
     };
-    const albedo = map("/hero/snow-albedo.jpg");
+    const albedo = map("/hero/moor-colour.jpg");
     albedo.colorSpace = THREE.SRGBColorSpace;
-    const normals = map("/hero/snow-normal.jpg");
+    const normals = map("/hero/moor-normal.jpg");
     // The ground's height round the keep, for the spindrift (hero-extra GROUND); level ground until it arrives.
-    loader.load("/hero/ground-height.png", (tex) => (GROUND.value = tex));
+    loader.load("/hero/moor-low.png", (tex) => (GROUND.value = tex));
 
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
+    const mat = new THREE.MeshLambertMaterial({ reflectivity: 0 }); // snow has no shine worth its cost: this fills most of the screen
     mat.onBeforeCompile = (shader) => {
         revealed(shader, shared, `\nuniform sampler2D tAlbedo;\nuniform sampler2D tNormal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;`);
         shader.uniforms.tAlbedo = { value: albedo };
@@ -344,49 +381,33 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.5, 0.54, 0.64), clamp((w - 0.12)
 // seen as grains.
 vec2 grain = floor(vGround.xz * 38.0);
 float glint = step(0.993, cellHash(grain)) * pow(0.5 + 0.5 * sin(uWind * 2.3 + cellHash(grain + 3.1) * 40.0 + vClip.x * 3.0), 6.0);
-gl_FragColor.rgb += glint * 0.55 * (1.0 - smoothstep(4.0, 13.0, vFogDepth)) * smoothstep(0.62, 0.78, snowAlbedo.g);
+gl_FragColor.rgb += glint * 0.55 * (1.0 - smoothstep(4.0, 13.0, vFogDepth)) * smoothstep(0.16, 0.26, snowAlbedo.g);
 // The squares just reached light blue-white, each a moment, and settle as the front moves on.
 vec3 blue = vec3(0.55, 0.72, 1.0);
-float fresh = 1.0 - smoothstep(0.0, 2.5 + cellHash(gCell) * 2.0, behind);
+float fresh = (1.0 - smoothstep(0.0, 2.5 + cellHash(gCell) * 2.0, behind)) * (1.0 - smoothstep(18.0, 34.0, length(vGround.xz)));
 gl_FragColor.rgb = mix(gl_FragColor.rgb, blue * 1.35 + 0.15, fresh * 0.75);
-gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), hazeAt(vFogDepth, vGround.y));`,
+gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), min(hazeAt(vFogDepth, vGround.y), mix(0.93, 0.6, smoothstep(-2.0, 11.0, vGround.y))));`,
             );
     };
     mat.customProgramCacheKey = () => "hero-moor";
     // The map's square, flat, just under the keep's foot.
-    const land = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(new THREE.PlaneGeometry(96, 96).rotateX(-Math.PI / 2).translate(0, FLOOR - 0.08, -22), mat);
+    const land = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>(new THREE.PlaneGeometry(96, 96).rotateX(-Math.PI / 2).translate(0, FLOOR - 0.08, -22), mat);
     land.userData.wind = wind;
     land.userData.reveal = reveal;
     land.receiveShadow = true;
     land.renderOrder = 1; // after the keep and the trees, so what they hide of it is never shaded
+    land.frustumCulled = false; // it is all round the camera
 
-    // The rocks: dark stone coloured in Blender (snow on the faces turned up, rime where the drift meets them), coming
-    // in square by square with the ground.
-    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-    rockMat.onBeforeCompile = (shader) => standing(shader, shared);
-    rockMat.customProgramCacheKey = () => "hero-rocks";
-    new GLTFLoader().load(
-        phone ? "/hero/terrain-phone.glb" : "/hero/terrain.glb",
-        (gltf) => {
-            const ground = gltf.scene.getObjectByName("terrain") as THREE.Mesh | undefined;
-            const stones = gltf.scene.getObjectByName("rocks") as THREE.Mesh | undefined;
-            if (ground) {
+    fetch("/hero/moor-height.bin")
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.statusText))))
+        .then(
+            (b) => {
                 land.geometry.dispose();
-                land.geometry = ground.geometry;
-                land.geometry.computeVertexNormals();
-            }
-            if (stones) {
-                stones.geometry.computeVertexNormals();
-                const rocks = new THREE.Mesh(stones.geometry, rockMat);
-                rocks.castShadow = rocks.receiveShadow = true;
-                land.add(rocks);
-            }
-        },
-        undefined,
-        () => {},
-    );
-    // Mountains behind, and the numerals of the opening.
-    land.add(moorDressing(phone, shared));
+                land.geometry = landNet(new Uint16Array(b), phone ? 2 : 1);
+            },
+            () => {},
+        );
+    land.add(numerals(shared)); // of the opening
     // The wood, the cottages and the lanterns.
     const folk = settlement(mats, phone, shared);
     land.userData.tick = folk.tick;

@@ -55,17 +55,25 @@ const services: { title: string; desc: string; tools: string[]; work: [string, s
 ];
 
 /**
- * What I do, as one station of the 3D world (World.tsx): the five capabilities turning in a ring beside the words,
- * and each set large in a list: what it is, where it was done, the tools.
+ * What I do, as one station of the 3D world (World.tsx): a device taken apart into the five capabilities beside the words,
+ * which name the layer in front, and each set large in a list: what it is, where it was done, the tools.
  */
 export default function About() {
     return (
         <section id="about" aria-label="What I do" className="w-section shell">
-            <div data-world="runes" data-count={services.length} data-side="left" data-label="The crafts" className="w-block">
+            <div data-world="stack" data-count={services.length} data-side="left" data-label="The layers" className="w-block">
                 <div className="w-text">
                     <p className="w-kicker label">What I do · {services.length} areas</p>
                     <h2 className="w-title display mt-4">From the screen down to the board</h2>
-                    <p className="w-lead">{services.map((s) => s.title).join(" · ")}.</p>
+                    <div className="w-lead w-each">
+                        {services.map((s, i) => (
+                            <p key={s.title} data-piece="" data-on={i === 0 ? "" : undefined}>
+                                <strong>{s.title}</strong>
+                                <br />
+                                {s.tools.join(" · ")}
+                            </p>
+                        ))}
+                    </div>
                     <div className="w-actions">
                         <Explore title="What I do">
                             <p className="label text-[var(--accent)]">What I do · {services.length} areas</p>

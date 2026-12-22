@@ -58,13 +58,15 @@ export function relic(_mats: Mats, seed: number, phone = false): Built {
         emissiveIntensity: 0,
     });
     const crystal = new THREE.Mesh(geo, mat);
-    // The world has no environment of its own; the ice gets a studio's light to reflect, on the first frame it is
-    // drawn (the PMREM needs the renderer).
-    crystal.onBeforeRender = (renderer) => {
+    // The world has no environment of its own; the ice gets a studio's light to reflect (the PMREM needs the renderer).
+    // Made while the stage warms up, or, if the reader is there first, on the first frame it is drawn.
+    const light = (renderer: THREE.WebGLRenderer) => {
         if (mat.envMap) return;
         mat.envMap = iceEnv(renderer);
         mat.needsUpdate = true;
     };
+    crystal.userData.ready = light;
+    crystal.onBeforeRender = light;
     pivot.add(crystal);
 
     // The crystal's arrises as faint hairlines, so its cut reads crisply against the mist.

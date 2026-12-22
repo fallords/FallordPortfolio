@@ -1,434 +1,201 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, Mats, Built, glowSprite, hash, clamp01, smooth } from "../kit";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { EMBER, FLOOR, Mats, Built, dwell, glowSprite, hash } from "../kit";
 import { dais } from "../dais";
-import { gapLight, hewnMaterial, pier } from "../masonry";
-import { emblemMaterials, plusMaterial, numeralTexture, clothTexture } from "./experience-extra";
+import { gapLight, hewnMaterial, lay } from "../masonry";
 
 /*
- * The experience station: a pier of large cut stones with light in its joints, standing on a round stone floor (dais.ts),
- * and round it a crown of forged iron, one banner hung from it per role (newest first). Scrolling turns the crown so each
- * role in turn swings round to the front, drops from its roll, catches a gust and writes its emblem on in light; the
- * rest pass by to the sides and behind. Everything the scroll drives is a pure function of it, so it all runs back.
- *
- * Hover (igloo's rules): the pier's upper stones part and the light between them grows; the banner under the pointer billows toward the
- * camera, its seams glow, "+" markers turn into place on its emblem with hairlines from the pointer, and its number
- * appears in roman numerals.
+ * The experience station: a winding stair of cut stone round a pier, snow on its treads, with a landing for each role,
+ * newest at the top. On each landing stand a stone cut with the month and year the role began, and a lantern. The
+ * scroll goes down the stair: the tower turns and rises past, half a turn from one landing to the next, resting at
+ * each while its lantern burns up. Everything the scroll drives is a pure function of it, so it all runs back.
  */
 
-// Deep, desaturated heraldic tones that still read against the pale mist: oxblood, forest, slate blue, ochre.
-const CLOTH = [0x4a1d1c, 0x1f3a2b, 0x283550, 0x5f4e34];
-const H = 2.0; // the longest column of cloth
-const NOTCH = 0.34; // how deep the swallow tail is cut
-const SX = 10;
-const SY = 26;
-const CW = 0.7; // cloth width
-const HW = CW / 2;
-const EA = 0.7; // how far down the cloth the emblem's centre sits
-const BEAM_Y = FLOOR + 3.15; // the crown's hoop
-// Where the ironwork puts things, as modelled in public/experience/crown.glb. A banner's pivot is where its hanger's
-// eye rests on the loop forged at its spoke's end; the cloth's top edge hangs below that, just above the feet of the
-// rings on the rod (0.3 below the pivot), so they pass through it.
-const RP = 1.352; // the loops, out from the axis
-const YP = 0.006; // and above the hoop's centre line
-const HANG = -0.322;
-const MODEL = "/experience/crown.glb";
-const TILT = 0.12; // the crown leans toward the camera
-const MARKS = 10; // "+" markers per emblem
+const RISE = 0.22; // one step
+const STEP = Math.PI / 6; // and how far round it goes
+const STEPS = 4; // between one landing and the next, half a turn on
+const DROP = RISE * (STEPS + 1); // from one landing down to the next
+const REST = FLOOR + DROP; // where the landing in front stands: as high as the last one is over the ground
+const R0 = 0.44; // the pier
+const R = 1.5; // the steps' outer edge
+const RL = 1.95; // the landings'
+const COURSE = DROP / 2;
+const OVER = 4; // courses of the pier above the first landing, the last of them broken
 
-/* ------------------------------------------------------------------ emblems, in metres about their centre, y up */
-
-type Seg = number[];
-const seg = (out: Seg, ...p: number[]) => out.push(...p);
-const poly = (out: Seg, p: number[]) => {
-    for (let k = 0; k + 3 < p.length; k += 2) out.push(p[k]!, p[k + 1]!, p[k + 2]!, p[k + 3]!);
-};
-const arc = (out: Seg, cx: number, cy: number, r: number, a0: number, a1: number, n: number) => {
-    for (let k = 0; k < n; k++) {
-        const u = a0 + ((a1 - a0) * k) / n;
-        const v = a0 + ((a1 - a0) * (k + 1)) / n;
-        out.push(cx + Math.cos(u) * r, cy + Math.sin(u) * r, cx + Math.cos(v) * r, cy + Math.sin(v) * r);
-    }
-};
-const spokes = (out: Seg, cx: number, cy: number, r0: number, r1: number, n: number, turn = 0) => {
-    for (let k = 0; k < n; k++) {
-        const a = turn + (k / n) * Math.PI * 2;
-        out.push(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    }
-};
-
-/** One sign per kind of work, abstract: the evaluator's scale and eye, the developer's gear in brackets, the education
- * office's tower over an open book, the transport ministry's wheel on a road. Returned split into short strokes (so
- * the line follows the cloth as it bends) with, per point, how far along the drawing order it comes. */
-function emblem(kind: number) {
-    const s: Seg = [];
-    seg(s, -0.26, EA - 0.17, 0.26, EA - 0.17); // the band every banner of a house carries
-    if (kind === 0) {
-        seg(s, 0, -0.2, 0, 0.12, -0.2, 0.12, 0.2, 0.12, -0.09, -0.2, 0.09, -0.2);
-        for (const x of [-0.2, 0.2]) {
-            seg(s, x, 0.12, x - 0.06, -0.02, x, 0.12, x + 0.06, -0.02);
-            arc(s, x, -0.02, 0.06, Math.PI, Math.PI * 2, 6);
-        }
-        arc(s, 0, 0.13, 0.11, Math.PI * 0.3, Math.PI * 0.7, 4);
-        arc(s, 0, 0.27, 0.11, Math.PI * 1.3, Math.PI * 1.7, 4);
-        arc(s, 0, 0.2, 0.018, 0, Math.PI * 2, 6);
-    } else if (kind === 1) {
-        arc(s, 0, 0, 0.11, 0, Math.PI * 2, 16);
-        spokes(s, 0, 0, 0.11, 0.155, 8, Math.PI / 8);
-        arc(s, 0, 0, 0.04, 0, Math.PI * 2, 8);
-        poly(s, [-0.2, 0.1, -0.27, 0, -0.2, -0.1]);
-        poly(s, [0.2, 0.1, 0.27, 0, 0.2, -0.1]);
-    } else if (kind === 2) {
-        poly(s, [-0.08, -0.12, -0.08, 0.14, -0.08, 0.19, -0.045, 0.19, -0.045, 0.15, -0.0175, 0.15, -0.0175, 0.19, 0.0175, 0.19, 0.0175, 0.15, 0.045, 0.15, 0.045, 0.19, 0.08, 0.19, 0.08, 0.14, 0.08, -0.12, -0.08, -0.12]);
-        poly(s, [-0.03, -0.12, -0.03, -0.06]);
-        arc(s, 0, -0.06, 0.03, Math.PI, 0, 4);
-        poly(s, [0.03, -0.06, 0.03, -0.12]);
-        seg(s, 0, 0.04, 0, 0.09);
-        poly(s, [-0.22, -0.17, 0, -0.14, 0.22, -0.17, 0.22, -0.24, 0, -0.21, -0.22, -0.24, -0.22, -0.17]);
-        seg(s, 0, -0.14, 0, -0.21);
-    } else {
-        arc(s, 0, 0.07, 0.13, Math.PI * 0.5, Math.PI * 2.5, 18);
-        spokes(s, 0, 0.07, 0.03, 0.13, 8);
-        arc(s, 0, 0.07, 0.03, 0, Math.PI * 2, 8);
-        seg(s, -0.24, -0.25, -0.04, -0.075, 0.24, -0.25, 0.04, -0.075);
-        seg(s, 0, -0.245, 0, -0.205, 0, -0.17, 0, -0.14, 0, -0.115, 0, -0.095);
-    }
-    const xy: number[] = [];
-    const len: number[] = [];
-    let total = 0;
-    for (let k = 0; k < s.length; k += 4) {
-        const [x0, y0, x1, y1] = [s[k]!, s[k + 1]!, s[k + 2]!, s[k + 3]!];
-        const L = Math.hypot(x1 - x0, y1 - y0);
-        const m = Math.max(1, Math.ceil(L / 0.04));
-        for (let j = 0; j < m; j++) {
-            xy.push(x0 + ((x1 - x0) * j) / m, y0 + ((y1 - y0) * j) / m, x0 + ((x1 - x0) * (j + 1)) / m, y0 + ((y1 - y0) * (j + 1)) / m);
-            len.push(total + (L * j) / m, total + (L * (j + 1)) / m);
-        }
-        total += L;
-    }
-    return { xy, w: len.map((l) => l / total) };
+/** "SEP" over "2026", cut into stone: dark in the cut, a thin light along its lower edge. */
+function carved(date: string) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d")!;
+    const [month = "", year = ""] = date.toUpperCase().split(" ");
+    ctx.textAlign = "center";
+    const cut = (text: string, font: string, y: number) => {
+        ctx.font = font;
+        ctx.fillStyle = "rgba(225,234,248,0.5)";
+        ctx.fillText(text, 257, y + 4);
+        ctx.fillStyle = "rgba(14,17,24,0.92)";
+        ctx.fillText(text, 256, y);
+    };
+    cut(month, '600 92px Georgia, "Times New Roman", serif', 118);
+    cut(year, '600 200px Georgia, "Times New Roman", serif', 310);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
 }
 
-/* ------------------------------------------------------------------ the station */
+/** A lantern on an iron crook, standing on y 0, the lamp hung toward -x: its ironwork as one piece, and the flame's place. */
+const FLAME = new THREE.Vector3(-0.2, 0.96, 0);
+function lantern() {
+    const at = (g: THREE.BufferGeometry, x: number, y: number, z = 0) => g.translate(x, y, z).toNonIndexed();
+    const parts = [
+        at(new THREE.CylinderGeometry(0.018, 0.022, 1.2, 8), 0, 0.6),
+        at(new THREE.CylinderGeometry(0.05, 0.065, 0.05, 10), 0, 0.025),
+        at(new THREE.TorusGeometry(0.1, 0.014, 6, 16, Math.PI), -0.1, 1.2),
+        at(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 5), FLAME.x, 1.16),
+        at(new THREE.ConeGeometry(0.1, 0.08, 4).rotateY(Math.PI / 4), FLAME.x, 1.09),
+        at(new THREE.BoxGeometry(0.13, 0.018, 0.13), FLAME.x, 0.87),
+    ];
+    for (const x of [-0.055, 0.055]) for (const z of [-0.055, 0.055]) parts.push(at(new THREE.BoxGeometry(0.01, 0.18, 0.01), FLAME.x + x, 0.96, z));
+    return mergeGeometries(parts);
+}
 
-/*
- * The ironwork is modelled in Blender: the crown (a hoop of beaded band iron riveted round, on a hub band), one spoke
- * with its scrolls and the loop at its end, and the hanging: eye, swivel, bail, finialled oak rod and the rings the
- * cloth hangs on. Fetched once for every banner station; the spoke and the hanging are cloned per role.
- */
-let ironwork: Promise<THREE.Group> | null = null;
-const loadSet = () => (ironwork ??= new GLTFLoader().loadAsync(MODEL).then((g) => g.scene));
+/** The hand rail's line down one flight, from one landing's edge to the next one's. */
+class Rail extends THREE.Curve<THREE.Vector3> {
+    constructor() {
+        super(); // three marks the base class's own as protected
+    }
+    getPoint(t: number, out = new THREE.Vector3()) {
+        const a = STEP * (1 + STEPS * t);
+        return out.set(Math.sin(a) * (R - 0.07), 0.62 - DROP * t, Math.cos(a) * (R - 0.07));
+    }
+}
 
-export function banners(mats: Mats, count: number, phone: boolean): Built {
+export function stair(mats: Mats, count: number, el: HTMLElement, phone: boolean): Built {
     const n = Math.max(1, count);
+    const dates = (el.dataset.dates ?? "").split("|");
     const group = new THREE.Group();
-
+    // All that turns and rises past: the first landing's tread is its y 0, and faces the reader.
+    const tower = new THREE.Group();
+    group.add(tower);
+    const ground = -n * DROP;
     const floor = dais(phone);
-    const { geo: pierGeo, top } = pier(phone);
-    const stone = hewnMaterial();
-    const column = new THREE.Mesh(pierGeo, stone.mat);
-    column.position.y = FLOOR;
-    column.castShadow = column.receiveShadow = true;
-    const within = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, top - 0.75, 24, 1, true), gapLight());
-    within.position.y = FLOOR + 0.1 + (top - 0.75) / 2;
-    group.add(floor.mesh, column, within);
-    const body = new THREE.Box3(new THREE.Vector3(-0.5, FLOOR, -0.5), new THREE.Vector3(0.5, FLOOR + top, 0.5));
-    let onPier = false;
+    floor.mesh.position.y += ground - FLOOR;
+    tower.add(floor.mesh);
 
-    // The crown: the iron hoop on its spokes, leaning toward the camera, turned by the scroll.
-    const crownTilt = new THREE.Group();
-    crownTilt.position.y = BEAM_Y;
-    crownTilt.rotation.x = TILT;
-    const crown = new THREE.Group();
-    crownTilt.add(crown);
-    group.add(crownTilt);
-
-    // The cloth's grid in its rest shape: x across, a = distance down its column, cut to a swallow tail at the foot.
-    // Its outline and hem drawn as seams that glow under the pointer, sharing the cloth's own positions so they cost
-    // nothing to move.
-    const lenAt = (x: number) => H - NOTCH * (1 - Math.abs(x) / HW);
-    const cols = SX + 1;
-    const verts = cols * (SY + 1);
-    const seamIdx: number[] = [];
-    for (let iy = 0; iy < SY; iy++) seamIdx.push(iy * cols, (iy + 1) * cols, iy * cols + SX, (iy + 1) * cols + SX);
-    for (const iy of [0, 2, SY]) for (let ix = 0; ix < SX; ix++) seamIdx.push(iy * cols + ix, iy * cols + ix + 1);
-
-    const flags = Array.from({ length: n }, (_, i) => {
-        const x0 = new Float32Array(verts);
-        const a0 = new Float32Array(verts);
-        for (let iy = 0; iy <= SY; iy++)
-            for (let ix = 0; ix <= SX; ix++) {
-                const v = ix + iy * cols;
-                x0[v] = ((ix / SX) * 2 - 1) * HW;
-                a0[v] = (iy / SY) * lenAt(x0[v]!);
-            }
-        const geo = new THREE.PlaneGeometry(1, 1, SX, SY);
-        // A loose fixed bound, so the pointer's ray can test the cloth however it moves.
-        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -1, 0), 1.6);
-        const pos = geo.attributes.position as THREE.BufferAttribute;
-        const nor = geo.attributes.normal as THREE.BufferAttribute;
-
-        // The emblem: strokes and glints on one buffer that rides on the cloth, the same drawing embroidered into the
-        // cloth's texture (mapped down each column by its length, as the grid is) for the light to write over.
-        const { xy, w } = emblem(i % 4);
-        const stitched = xy.map((c, k) => (k % 2 ? (EA - c) / lenAt(xy[k - 1]!) : (c / HW + 1) / 2));
-        // Woven wool: the fringe is cut out of the texture by alpha, so it hangs as threads with the cloth.
-        const cloth = new THREE.Mesh(
-            geo,
-            new THREE.MeshStandardMaterial({ map: clothTexture(CLOTH[i % CLOTH.length]!, stitched), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide, bumpMap: mats.cloth, bumpScale: 1.2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-        );
-        cloth.castShadow = cloth.receiveShadow = true;
-        cloth.frustumCulled = false;
-        cloth.position.y = HANG;
-        cloth.userData.flag = i;
-
-        const seamGeo = new THREE.BufferGeometry();
-        seamGeo.setAttribute("position", pos);
-        seamGeo.setIndex(seamIdx);
-        const seamMat = new THREE.LineBasicMaterial({ color: 0xffe9c4, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
-        const seams = new THREE.LineSegments(seamGeo, seamMat);
-        seams.frustumCulled = false;
-        seams.position.y = HANG;
-
-        const pts = xy.length / 2;
-        const ex = new Float32Array(pts);
-        const ea = new Float32Array(pts);
-        for (let k = 0; k < pts; k++) {
-            ex[k] = xy[k * 2]!;
-            ea[k] = EA - xy[k * 2 + 1]!;
-        }
-        const embGeo = new THREE.BufferGeometry();
-        embGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts * 3), 3));
-        embGeo.setAttribute("aW", new THREE.BufferAttribute(Float32Array.from(w), 1));
-        const emb = emblemMaterials();
-        const strokes = new THREE.LineSegments(embGeo, emb.lines);
-        const glints = new THREE.Points(embGeo, emb.points);
-        for (const o of [strokes, glints]) {
-            o.frustumCulled = false;
-            o.position.y = HANG;
-            o.renderOrder = 2;
-        }
-        const glow = glowSprite(mats, 0xffe2b0, 0.75, 0);
-
-        // Hover dressing: "+" markers on a few emblem points, hairlines to them from the pointer and a callout from
-        // the cloth's top corner to the banner's number.
-        const nodes = Array.from({ length: MARKS }, (_, k) => Math.floor(pts * (0.12 + (0.86 * k) / MARKS)));
-        const markGeo = new THREE.BufferGeometry();
-        markGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MARKS * 3), 3));
-        markGeo.setAttribute("aI", new THREE.BufferAttribute(Float32Array.from(nodes, (_, k) => k), 1));
-        const markMat = plusMaterial();
-        const marks = new THREE.Points(markGeo, markMat);
-        const plexGeo = new THREE.BufferGeometry();
-        plexGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((MARKS * 2 + 1) * 6), 3));
-        const plexMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
-        const plex = new THREE.LineSegments(plexGeo, plexMat);
-        for (const o of [marks, plex]) {
-            o.frustumCulled = false;
-            o.position.y = HANG;
-            o.renderOrder = 3;
-        }
-        const numeral = new THREE.Sprite(new THREE.SpriteMaterial({ map: numeralTexture(i), transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-        numeral.scale.set(0.5, 0.25, 1);
-        numeral.position.set(HW + 0.36, HANG + 0.12, 0.04);
-
-        // The eye resting on the spoke's loop is the pivot: the banner swings out and turns about it.
-        const pivot = new THREE.Group();
-        pivot.add(cloth, seams, strokes, glints, glow, marks, plex, numeral);
-        group.add(pivot);
-        return {
-            pivot, cloth, pos, nor, x0, a0, ex, ea, embGeo, emb, glow, seamMat, nodes, markGeo, markMat, plexGeo, plexMat, numeral,
-            ph: hash(i, 5) * 6.28, phi: 0, drop: 0, gust: 0, act: 0, reveal: 0, hov: 0,
-            hit: new THREE.Vector3(0, -EA, 0.02),
-        };
-    });
-    type Flag = (typeof flags)[number];
-    const clothes = flags.map((f) => f.cloth);
-
-    // The ironwork, when it comes: the crown and a spoke per role turn with the crown; each banner's hanging rides on
-    // its pivot. Without it the cloth hangs in the mist on its own, which still reads.
-    loadSet()
-        .then((scene) => {
-            const part = (name: string) => {
-                const o = scene.getObjectByName(name)!.clone();
-                o.castShadow = o.receiveShadow = true;
-                return o;
-            };
-            crown.add(part("Crown"));
-            for (let k = 0; k < n; k++) {
-                const spoke = part("Spoke");
-                spoke.rotation.y = (k / n) * Math.PI * 2;
-                crown.add(spoke);
-            }
-            for (const b of flags) b.pivot.add(part("Hanger"), part("Rod"));
-        })
-        .catch((e) => console.warn("experience: crown.glb did not load", e));
-
-    // Where a point of the cloth (x across, a down its column) is now: the part already dropped hangs and waves, the
-    // rest is wound on a roll under the rod. Written straight into `out` so nothing is allocated in the frame loop.
-    let T = 0;
-    const place = (b: Flag, x: number, a: number, out: Float32Array, o: number, zOff: number) => {
-        const L = b.drop * H;
-        const along = Math.min(a, L);
-        const wind = 0.75 + 0.25 * Math.sin(T * 0.31 + b.ph);
-        const w =
-            Math.sin(T * 1.6 + along * 2.3 - x * 1.2 + b.ph) * 0.065 +
-            Math.sin(T * 2.7 + along * 4.4 + x * 2.1 + b.ph * 1.7) * 0.028 +
-            Math.sin(T * 4.9 + along * 8.1 - x * 4.0 + b.ph * 2.3) * 0.009;
-        const free = along / H;
-        // Pinned at the rod, freest at the foot and at the side edges.
-        const amp = (free ** 1.3 + (x / HW) ** 2 * 0.25 * free) * wind * (1 + b.gust * 2.5);
-        const belly = Math.sin(Math.PI * Math.min(1, free * 1.3));
-        let y = -along;
-        let z = w * amp + (b.gust * 0.18 + b.hov * 0.2 * (1 - (x / HW) ** 2 * 0.6)) * belly;
-        let xx = x + Math.sin(T * 3.3 + along * 3 + b.ph) * 0.02 * free * free * (1 + b.gust);
-        if (a > L) {
-            // Wound up: the outer turns are the cloth nearest the drop, so the radius grows toward it.
-            const r = 0.022 + (H - a) * 0.008;
-            const th = (a - L) / r;
-            y = -L - r * Math.sin(th);
-            z += r * (1 - Math.cos(th));
-            xx = x;
-        }
-        out[o] = xx;
-        out[o + 1] = y;
-        out[o + 2] = z + zOff;
+    const fine = phone ? 0.2 : 0.1;
+    const stone = hewnMaterial({ frost: 0.7 });
+    const place = new THREE.Object3D();
+    /** Copies of one stone (or a course of them), each turned by `a` and raised to `y`. */
+    const many = (geo: THREE.BufferGeometry, mat: THREE.Material, at: { a: number; y: number }[], into = tower) => {
+        const mesh = new THREE.InstancedMesh(geo, mat, at.length);
+        at.forEach(({ a, y }, i) => {
+            place.position.set(0, y, 0);
+            place.rotation.set(0, a, 0);
+            place.updateMatrix();
+            mesh.setMatrixAt(i, place.matrix);
+        });
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false; // it is all in view, or none of it
+        into.add(mesh);
+        return mesh;
     };
 
-    let focus = 0;
-    let rot = 0;
-    let hovered = -1;
-    let last = 0;
-    const raycaster = new THREE.Raycaster();
-    const hits: THREE.Intersection[] = [];
-    const tmp = new Float32Array(3);
+    // The pier, course on course from the ground up, its joints lit from inside.
+    const ringOf = (h: number, broken = 0) =>
+        [0, 1, 2].map((i) => ({ w: ((Math.PI * 2) / 3) * R0 - 0.014, h: h - 0.014, d: 0.24, y: h / 2, r: R0, a: (i / 3) * Math.PI * 2, broken: broken * (0.35 + hash(i, 8)) }));
+    const whole = n * 2 + OVER - 1;
+    many(lay(ringOf(COURSE), 11, fine), stone.mat, Array.from({ length: whole }, (_, k) => ({ a: k * 1.05, y: ground + k * COURSE })));
+    many(lay(ringOf(COURSE, 0.3), 21, fine), stone.mat, [{ a: whole * 1.05, y: ground + whole * COURSE }]);
+    const within = new THREE.Mesh(new THREE.CylinderGeometry(R0 - 0.08, R0 - 0.08, whole * COURSE - 0.1, 20, 1, true), gapLight());
+    within.position.y = ground + (whole * COURSE) / 2;
+    tower.add(within);
+
+    // The steps: three stones, so no two beside each other are the same. Above the first landing the stair goes on a
+    // little way and stops, not built yet.
+    const treads: { a: number; y: number }[] = [];
+    for (let i = 0; i < n; i++) for (let m = 1; m <= STEPS; m++) treads.push({ a: i * Math.PI + (m + 0.5) * STEP, y: -i * DROP - m * RISE });
+    for (let m = 1; m <= 5; m++) treads.push({ a: -(m + 0.5) * STEP, y: m * RISE });
+    for (let v = 0; v < 3; v++)
+        many(lay([{ w: STEP * R - 0.012, h: RISE - 0.01, d: R - R0 + 0.06, y: -RISE / 2, r: R }], 31 + v, fine), stone.mat, treads.filter((_, k) => k % 3 === v));
+    const landings = Array.from({ length: n }, (_, i) => ({ a: i * Math.PI, y: -i * DROP }));
+    many(lay([{ w: 2 * STEP * RL - 0.012, h: RISE + 0.03, d: RL - R0 + 0.06, y: -(RISE + 0.03) / 2, r: RL }], 41, fine), stone.mat, landings);
+
+    // The hand rail of each flight between two landings.
+    const iron = new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.55, metalness: 0.6 });
+    const rail = new Rail();
+    const bars: THREE.BufferGeometry[] = [new THREE.TubeGeometry(rail, phone ? 20 : 40, 0.017, 6).toNonIndexed()];
+    for (let k = 0; k <= STEPS * 2; k++) {
+        const p = rail.getPoint(k / (STEPS * 2));
+        const end = k === 0 || k === STEPS * 2;
+        const foot = k === 0 ? 0 : -Math.min(STEPS + (end ? 1 : 0), Math.floor(k / 2 + 1)) * RISE;
+        const h = p.y - foot;
+        bars.push(new THREE.CylinderGeometry(end ? 0.022 : 0.009, end ? 0.022 : 0.009, h + (end ? 0.06 : 0), 6).translate(p.x, foot + h / 2 + (end ? 0.03 : 0), p.z).toNonIndexed());
+    }
+    many(mergeGeometries(bars), iron, landings);
+
+    // On each landing: the stone with its date, and the lantern beside it.
+    const markGeo = lay([{ w: 0.92, h: 0.82, d: 0.2, y: 0.4 }], 51, fine);
+    const textGeo = new THREE.PlaneGeometry(0.82, 0.64);
+    const lampGeo = lantern();
+    const flameGeo = new THREE.SphereGeometry(0.03, 10, 8).scale(1, 1.5, 1);
+    const fire = new THREE.Color(EMBER).lerp(new THREE.Color(0xffffff), 0.25);
+    const lamps = landings.map(({ a, y }, i) => {
+        const at = new THREE.Group();
+        at.position.y = y;
+        at.rotation.y = a;
+        const mark = new THREE.Mesh(markGeo, stone.mat);
+        mark.position.set(-0.22, 0, 1.5);
+        mark.rotation.y = -0.06;
+        const text = new THREE.Mesh(textGeo, new THREE.MeshStandardMaterial({ map: carved(dates[i] ?? ""), transparent: true, roughness: 1, depthWrite: false }));
+        text.position.set(0, 0.41, 0.118);
+        mark.add(text);
+        const lamp = new THREE.Mesh(lampGeo, iron);
+        lamp.position.set(0.68, 0, 1.52);
+        const flame = new THREE.Mesh(flameGeo, new THREE.MeshBasicMaterial({ color: fire }));
+        flame.position.copy(FLAME);
+        const glow = glowSprite(mats, EMBER, 0.9, 0);
+        glow.position.copy(FLAME);
+        lamp.add(flame, glow);
+        mark.castShadow = mark.receiveShadow = lamp.castShadow = true;
+        at.add(mark, lamp);
+        tower.add(at);
+        return { flame, glow };
+    });
+    // One light for the lantern in front: it stands where they come to rest.
+    const light = new THREE.PointLight(EMBER, 0, 4.5, 2);
+    light.position.set(0.4, REST + 1, 1.85);
+    group.add(light);
+
+    let c = 0;
+    let over = false;
+    let flare = 0;
+    const scrub = (s: number) => {
+        c = dwell(s, n);
+        tower.position.y = REST + c * DROP;
+        tower.rotation.y = -c * Math.PI;
+    };
+    scrub(0);
+    const reach = new THREE.Sphere(new THREE.Vector3(0, FLOOR + 1.6, 0.8), 1.5);
     return {
         group,
         parts: [],
-        scrub: (s) => {
-            // The focus moves along the roles; the crown turns to bring each to the front, where it drops.
-            focus = s * (n - 1);
-            rot = (-focus * Math.PI * 2) / n;
-            crown.rotation.y = rot;
-            flags.forEach((b, i) => {
-                b.phi = Math.atan2(Math.sin((i * Math.PI * 2) / n + rot), Math.cos((i * Math.PI * 2) / n + rot));
-                b.drop = smooth(clamp01((focus - i + 1) / 0.8));
-                b.gust = 4 * b.drop * (1 - b.drop);
-                b.act = Math.exp(-((i - focus) ** 2) * 2.5);
-            });
-        },
-        point: (ray) => {
-            hovered = -1;
-            onPier = !!ray?.intersectsBox(body);
-            if (!ray) return;
-            raycaster.ray.copy(ray).applyMatrix4(group.matrixWorld);
-            hits.length = 0;
-            raycaster.intersectObjects(clothes, false, hits);
-            const h = hits[0];
-            if (!h) return;
-            const b = flags[h.object.userData.flag as number]!;
-            if (b.drop < 0.5) return;
-            hovered = h.object.userData.flag as number;
-            b.hit.copy(h.point);
-            b.cloth.worldToLocal(b.hit);
-        },
+        scrub,
+        point: (ray) => (over = !!ray?.intersectsSphere(reach)),
         tick: (time) => {
-            const dt = Math.min(0.1, Math.max(0, time - last));
-            last = time;
-            T = time;
             floor.uniforms.uTime.value = stone.uniforms.uTime.value = time;
-            stone.uniforms.uLift.value += ((onPier ? 1 : 0) - stone.uniforms.uLift.value) * (1 - Math.exp(-dt * 4));
-            flags.forEach((b, i) => {
-                // Hung from the leaning crown: low in front, high behind, so a banner rises as it leaves.
-                b.pivot.position.set(Math.sin(b.phi) * RP, YP, Math.cos(b.phi) * RP).applyEuler(crownTilt.rotation).add(crownTilt.position);
-                // Each turns partly toward the camera; the one in front swings out toward it, and the hovered one more.
-                const k = time ? 1 - Math.exp(-dt * 6) : 1;
-                b.hov += ((hovered === i ? 1 : 0) - b.hov) * k;
-                b.pivot.rotation.set(-(b.act * 0.18 + b.gust * 0.4 + b.hov * 0.16) - Math.sin(T * 0.9 + b.ph) * 0.02 * b.drop, b.phi * 0.55, Math.sin(T * 0.6 + b.ph) * 0.015 * b.drop);
-
-                const p = b.pos.array as Float32Array;
-                for (let v = 0; v < verts; v++) place(b, b.x0[v]!, b.a0[v]!, p, v * 3, 0);
-                // Normals from the neighbours on the grid: cheap, and nothing allocated.
-                const nr = b.nor.array as Float32Array;
-                for (let iy = 0; iy <= SY; iy++)
-                    for (let ix = 0; ix <= SX; ix++) {
-                        const l = 3 * (Math.max(0, ix - 1) + iy * cols);
-                        const r = 3 * (Math.min(SX, ix + 1) + iy * cols);
-                        const u = 3 * (ix + Math.max(0, iy - 1) * cols);
-                        const d = 3 * (ix + Math.min(SY, iy + 1) * cols);
-                        const ux = p[r]! - p[l]!, uy = p[r + 1]! - p[l + 1]!, uz = p[r + 2]! - p[l + 2]!;
-                        const vx = p[u]! - p[d]!, vy = p[u + 1]! - p[d + 1]!, vz = p[u + 2]! - p[d + 2]!;
-                        const nx = uy * vz - uz * vy;
-                        const ny = uz * vx - ux * vz;
-                        const nz = ux * vy - uy * vx;
-                        const q = 1 / (Math.hypot(nx, ny, nz) || 1);
-                        const o = 3 * (ix + iy * cols);
-                        nr[o] = nx * q;
-                        nr[o + 1] = ny * q;
-                        nr[o + 2] = nz * q;
-                    }
-                b.pos.needsUpdate = true;
-                b.nor.needsUpdate = true;
-                b.seamMat.opacity = (0.08 + b.hov * 0.85) * clamp01(b.drop * 3);
-
-                // The emblem writes itself on once the cloth under it is down and the banner has come round.
-                const ep = b.embGeo.attributes.position as THREE.BufferAttribute;
-                const ea = ep.array as Float32Array;
-                for (let k2 = 0; k2 < b.ex.length; k2++) place(b, b.ex[k2]!, b.ea[k2]!, ea, k2 * 3, 0.012);
-                ep.needsUpdate = true;
-                const shown = clamp01((b.drop * H - (EA + 0.3)) / 0.35);
-                const want = shown > 0.99 && focus > i - 0.3 ? 1 : 0;
-                b.reveal = time ? Math.max(0, Math.min(1, b.reveal + Math.sign(want - b.reveal) * dt * (want ? 0.55 : 1.4))) : want;
-                const u = b.emb.uniforms;
-                u.uReveal.value = b.reveal;
-                u.uTime.value = time;
-                u.uOpacity.value = shown * (0.4 + 0.6 * b.act) * (1 + b.hov * 0.5);
-                place(b, 0, EA, tmp, 0, 0.05);
-                b.glow.position.set(tmp[0]!, tmp[1]! + HANG, tmp[2]!);
-                (b.glow.material as THREE.SpriteMaterial).opacity = shown * b.reveal * (b.act * 0.3 + b.hov * 0.3);
-
-                // Hover dressing, only worked out while it shows.
-                b.markMat.uniforms.uHover!.value = b.hov;
-                b.plexMat.opacity = b.hov * 0.8;
-                (b.numeral.material as THREE.SpriteMaterial).opacity = b.hov;
-                if (b.hov > 0.005) {
-                    const mp = b.markGeo.attributes.position as THREE.BufferAttribute;
-                    const ma = mp.array as Float32Array;
-                    const la = b.plexGeo.attributes.position!.array as Float32Array;
-                    for (let k2 = 0; k2 < MARKS; k2++) {
-                        const e = b.nodes[k2]!;
-                        place(b, b.ex[e]!, b.ea[e]!, ma, k2 * 3, 0.02);
-                        // Each hairline runs out from the pointer to its marker, one after another.
-                        const g = clamp01(b.hov * 1.8 - k2 * 0.06);
-                        const o = k2 * 6;
-                        la[o] = b.hit.x;
-                        la[o + 1] = b.hit.y;
-                        la[o + 2] = b.hit.z + 0.02;
-                        la[o + 3] = b.hit.x + (ma[k2 * 3]! - b.hit.x) * g;
-                        la[o + 4] = b.hit.y + (ma[k2 * 3 + 1]! - b.hit.y) * g;
-                        la[o + 5] = b.hit.z + 0.02 + (ma[k2 * 3 + 2]! - b.hit.z - 0.02) * g;
-                    }
-                    // Markers joined to the next, and the callout from the rod's end to the number.
-                    for (let k2 = 0; k2 < MARKS - 1; k2++) {
-                        const g = clamp01(b.hov * 1.8 - (k2 + 1) * 0.06);
-                        const o = (MARKS + k2) * 6;
-                        const a3 = k2 * 3;
-                        const b3 = (k2 + 1) * 3;
-                        for (let c = 0; c < 3; c++) {
-                            la[o + c] = ma[a3 + c]!;
-                            la[o + 3 + c] = ma[a3 + c]! + (ma[b3 + c]! - ma[a3 + c]!) * g;
-                        }
-                    }
-                    const o = (MARKS * 2 - 1) * 6;
-                    la[o] = HW + 0.06;
-                    la[o + 1] = 0;
-                    la[o + 2] = 0;
-                    la[o + 3] = HW + 0.06 + 0.06 * b.hov;
-                    la[o + 4] = 0.1 * b.hov;
-                    la[o + 5] = 0.04;
-                    mp.needsUpdate = true;
-                    b.plexGeo.attributes.position!.needsUpdate = true;
-                }
+            flare += ((over ? 1 : 0) - flare) * 0.08;
+            const flicker = 1 + Math.sin(time * 9) * 0.05 + Math.sin(time * 14.3) * 0.04;
+            let front = 0;
+            lamps.forEach(({ flame, glow }, i) => {
+                const near = Math.max(0, 1 - Math.abs(c - i) * 2);
+                front = Math.max(front, near);
+                const lit = 0.3 + near * (0.7 + flare * 0.5);
+                (flame.material as THREE.MeshBasicMaterial).color.copy(fire).multiplyScalar((phone ? 1 : 1.8) * lit * flicker);
+                (glow.material as THREE.SpriteMaterial).opacity = 0.75 * lit * flicker;
             });
+            light.intensity = front * (1.9 + flare * 1.6) * flicker;
         },
     };
 }

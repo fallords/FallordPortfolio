@@ -202,6 +202,24 @@ html[data-js]:not([data-flat]) [data-active] .w-text > * {
   text-wrap: pretty;
 }
 
+.w-each {
+  display: grid;
+}
+
+.w-each > p {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.w-each > [data-on] {
+  visibility: visible;
+}
+
+.w-each strong {
+  font-weight: 500;
+  color: var(--fg);
+}
+
 .w-meta {
   margin-top: 1.25rem;
   color: var(--fg-dim);

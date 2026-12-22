@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, hash, smooth, clamp01, Mats, Built } from "../kit";
+import { FLOOR, hash, smooth, clamp01, dwell, Mats, Built } from "../kit";
 import { course, gapLight, hewnMaterial } from "../masonry";
 import {
     OPEN_W, OPEN_H, BORDER, parseList, withGlow, imageMaterial, nameCard, plusMarkers, numeral,
@@ -40,9 +40,10 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
     const pillar = new THREE.InstancedMesh(courseGeo, stone.mat, courses);
     pillar.castShadow = pillar.receiveShadow = true;
     pillar.frustumCulled = false;
-    // The light inside it, seen through the joints: as tall as is ever in view, so it can stand still.
-    const within = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 30, D - 0.14).translate(0, 8, 0), gapLight());
+    // The light inside it, seen through the joints: from below the view up to just under the topmost stone (see layout).
+    const within = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 1, D - 0.14).translate(0, 0.5, 0), gapLight());
     within.applyMatrix4(wall);
+    within.position.y -= 7;
 
     // The parchment behind the picture, showing round it when the picture's shape is not the frame's.
     const backing = new THREE.InstancedMesh(new THREE.PlaneGeometry(OPEN_W, OPEN_H), new THREE.MeshStandardMaterial({ color: 0xd6d1c4, roughness: 0.9, bumpMap: mats.cloth, bumpScale: 0.5 }), count);
@@ -166,8 +167,9 @@ export function seals(mats: Mats, n: number, el: HTMLElement, phone: boolean): B
 
     const layout = (time: number) => {
         // Which frame is in front: 0 at the station's start, the last at its end.
-        const c = s * (count - 1);
+        const c = dwell(s, count);
         let best = 0;
+        within.scale.y = 7 + (MORE + c + 0.4) * GAP;
         for (let k = 0; k < courses; k++) {
             const d = k - MORE - c;
             front.setX(k, k >= MORE && k < MORE + count ? (1 - smooth(clamp01(Math.abs(d)))) * OUT : 0);

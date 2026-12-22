@@ -12,8 +12,8 @@ import { decode } from "./motion/textfx";
 import { castle, moor } from "./world/stations/hero";
 import { SKY_HIGH, SKY_LOW } from "./world/stations/hero-extra";
 import { relic } from "./world/stations/works";
-import { banners } from "./world/stations/experience";
-import { circle } from "./world/stations/about";
+import { stair } from "./world/stations/experience";
+import { stack } from "./world/stations/about";
 import { seals } from "./world/stations/certs";
 import { tome } from "./world/stations/writing";
 import { ARRIVE, MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
@@ -48,8 +48,8 @@ function stationOf(el: HTMLElement, mats: Mats, phone: boolean): Built {
     const seed = Number(el.dataset.seed) || 1;
     if (kind === "castle") return castle(mats, phone);
     if (kind === "relic") return relic(mats, seed, phone);
-    if (kind === "banners") return banners(mats, n, phone);
-    if (kind === "runes") return circle(mats, phone);
+    if (kind === "stair") return stair(mats, n, el, phone);
+    if (kind === "stack") return stack(mats, phone);
     if (kind === "seals") return seals(mats, n, el, phone);
     if (kind === "tome") return tome(mats, seed, el, phone);
     if (kind === "motes") return motes(mats, phone);
@@ -207,7 +207,12 @@ export default function World() {
         const gl = renderer.getContext();
         const card = gl.getExtension("WEBGL_debug_renderer_info");
         const weak = !phone && !!card && /intel|radeon(\(tm\)| \(tm\))? (\w+ )?graphics/i.test(String(gl.getParameter(card.UNMASKED_RENDERER_WEBGL)));
-        let dpr = Math.min(window.devicePixelRatio, weak ? 1.25 : 1.5);
+        // Built-in graphics start at 1: any sharper they never held it, and the first half minute stuttered.
+        let dpr = Math.min(window.devicePixelRatio, weak ? 1 : 1.5);
+        // What is seen through the ice is drawn apart, and blurred by it: at half size it looks the same.
+        renderer.transmissionResolutionScale = 0.5;
+        // Asking the card how each shader fared holds the frame up until it answers: only worth it while developing.
+        renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
         renderer.setPixelRatio(dpr);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         // Held down: the mist stays pale, the pieces in it read darker and more solid against it.
@@ -262,7 +267,7 @@ export default function World() {
         const stations = blocks.map((el, k) => {
             const st = stationOf(el, mats, phone);
             scene.add(st.group);
-            return { el, ...st, k, x: 0, base: 1, since: -1, hover: 0, home: new THREE.Vector3() };
+            return { el, ...st, k, each: el.querySelectorAll("[data-piece]"), front: 0, x: 0, base: 1, since: -1, hover: 0, home: new THREE.Vector3() };
         });
         // The stations' own lamps are never drawn with: a few lamps that are always in the scene stand in for those in
         // view. Were the number of lamps to change from view to view, every material would be compiled anew each time,
@@ -327,6 +332,7 @@ export default function World() {
             const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xb4bbcc, transparent: true, opacity: 0.08 + hash(i, 1) * 0.08, depthWrite: false }));
             const x0 = (hash(i, 2) - 0.5) * 30;
             b.position.set(x0, FLOOR + 0.3 + hash(i, 3) * 1.4, NEAR - hash(i, 4) * (length + 10));
+            if (b.position.z < -40) continue; // behind the hills
             b.scale.set(8 + hash(i, 5) * 8, 2.5 + hash(i, 6) * 2, 1);
             ground.add(b);
             banks.push({ s: b, v: 0.15 + hash(i, 7) * 0.25, x0 });
@@ -335,25 +341,17 @@ export default function World() {
         // From the last project on to the last piece of writing the camera flies, one curve from each station to the next,
         // instead of cutting (see flyOver): through thin mist, and from the archive on to the writing and from one piece
         // to the next through loose leaves of parchment, so each move is felt as travel.
-        type Glide = { k: number; way: ReturnType<typeof drift>; placed: boolean; banners: boolean };
+        type Glide = { k: number; way: ReturnType<typeof drift>; placed: boolean; over: boolean };
         const glides: Glide[] = [];
         blocks.forEach((b, i) => {
             const pair = `${b.dataset.world}>${blocks[i + 1]?.dataset.world}`;
             const pages = pair === "seals>tome" || pair === "tome>tome";
-            if (!pages && pair !== "relic>banners" && pair !== "banners>runes" && pair !== "runes>seals") return;
+            if (!pages && pair !== "relic>stair" && pair !== "stair>stack" && pair !== "stack>seals") return;
             const way = drift(mats, phone, pages);
             scene.add(way.group);
-            glides.push({ k: i, way, placed: false, banners: pair === "banners>runes" });
+            glides.push({ k: i, way, placed: false, over: pair === "stair>stack" });
         });
         const glideOf = (k: number) => glides.find((g) => g.k === k);
-
-        // Snow falling, sparse and slow.
-        const count = phone ? 500 : 3500;
-        const flakes = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) flakes.set([(Math.random() - 0.5) * 24, FLOOR + Math.random() * 9, NEAR + 4 - Math.random() * (length + 20)], i * 3);
-        const flakeGeo = new THREE.BufferGeometry();
-        flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
-        ground.add(new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xe8ecf2, size: 0.03, transparent: true, opacity: 0.8, depthWrite: false })));
 
         /** Points the sun at a station, so its shadows fall there; or `t` of the way on to station `k2`. */
         const sunP = new THREE.Vector3();
@@ -434,6 +432,7 @@ export default function World() {
             const run = ++warming;
             since = performance.now() + 20000;
             for (const st of stations) {
+                st.group.traverse((o) => o.userData.ready?.(renderer));
                 // Compiled for what it will be drawn into: the post passes' buffer, or a phone's screen itself.
                 renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
                 const ready = renderer.compileAsync(st.group, camera, scene);
@@ -458,8 +457,8 @@ export default function World() {
         let w = 0;
         let h = 0;
         /**
-         * The middle of the flight from the banners (`a`) to the stone circle (`b`), into out[1..4]: round the banners'
-         * column low on its far side, up past its crown, high over the gap, then down and round onto the circle.
+         * The middle of the flight from the stair (`a`) to the device (`b`), into out[1..4]: round the stair's
+         * tower low on its far side, up past its top, high over the gap, then down and round onto the device.
          */
         const overWay = (a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3[]) => {
             out[1]!.set(a.x + 5.5, a.y + FLOOR + 2.4, a.z + 3.5);
@@ -504,7 +503,7 @@ export default function World() {
                 const side = st.el.dataset.side === "left" ? -1 : st.el.dataset.side === "right" ? 1 : 0;
                 // What is seen close sits nearer the middle than the other pieces do.
                 const kind = st.el.dataset.world;
-                st.x = wide ? side * half * (kind === "relic" ? 0.3 : kind === "seals" || kind === "tome" ? 0.17 : 0.45) : 0;
+                st.x = wide ? side * half * (kind === "relic" ? 0.3 : kind === "seals" || kind === "tome" ? 0.17 : kind === "stair" ? 0.27 : kind === "stack" ? 0.33 : 0.45) : 0;
                 // On a phone the words sit low: the object stands in the upper part of the screen.
                 // (Not the keep: it stands on the moor, and scaled down its snow would float above the ground.)
                 st.base = wide || !st.k ? 1 : 0.72;
@@ -532,11 +531,22 @@ export default function World() {
          * station to the motes), so the reader has to scroll on and on, gently, to come down through the rings; half speed while
          * one project's relic drifts up and away and the next rises in its place.
          */
-        const pace = () => {
+        /** The way from one of a station's pieces to the next, in stations; 0 where there is only one thing to see. */
+        const pieceStep = (k: number) => {
+            const { world, count } = blocks[k]?.dataset ?? {};
+            return (world === "stair" || world === "stack" || world === "seals") && Number(count) > 1 ? CHOREO / (Number(count) - 1) : 0;
+        };
+        const pace = (touch = false) => {
             const at = ((target % N) + N) % N;
             const k = Math.floor(at);
             // Arrived at the end, the reader does not slide straight on round to the keep.
-            if (at - k < CHOREO - 0.02) return k === N - 1 && blocks[k]?.dataset.world === "motes" ? 0.35 : 1;
+            if (at - k < CHOREO - 0.02) {
+                // Where one piece after another comes to the front, each takes two turns or so of the wheel, or a swipe
+                // of half the screen, however many there are: none goes by unseen.
+                const step = pieceStep(k);
+                if (step) return Math.min(1, touch ? step / (1.3 * 0.55) : step / (WHEEL * 240));
+                return k === N - 1 && blocks[k]?.dataset.world === "motes" ? 0.35 : 1;
+            }
             if (blocks[N - 1]?.dataset.world === "motes" && k === N - 2) return 0.035;
             if (glideOf(k)) return 0.18;
             return blocks[k]?.dataset.world === "relic" && blocks[k + 1]?.dataset.world === "relic" ? 0.25 : 0.32;
@@ -618,7 +628,7 @@ export default function World() {
         const overGap = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
         // And where the eyes go meanwhile, on a curve of its own, so the view turns as smoothly as the camera moves.
         const gaze = new THREE.CatmullRomCurve3(Array.from({ length: 6 }, () => new THREE.Vector3()), false, "centripetal");
-        const henge = new THREE.Vector3();
+        const landed = new THREE.Vector3();
         // The flight's camera as last drawn: each frame it eases toward where the curve says, so steps of the wheel
         // never jolt it. Unset (null) when not flying over.
         let glide: { p: THREE.Vector3; q: THREE.Quaternion } | null = null;
@@ -630,7 +640,7 @@ export default function World() {
         let px = 0;
         let py = 0;
         let movedAt = -1e9;
-        let drag: { id: number; x: number; y: number; t0: number; tm: number; moved: number; touch: boolean } | null = null;
+        let drag: { id: number; x: number; y: number; t0: number; tm: number; moved: number; touch: boolean; from: number } | null = null;
         let act = -1;
 
         /** Whether the ray from the pointer meets the piece at the station in view. */
@@ -669,13 +679,24 @@ export default function World() {
             drag.y = e.clientY;
             if (drag.touch) {
                 // A swipe up or down moves along the path, as the wheel does.
-                target -= (dy / h) * 1.3 * pace();
+                target -= (dy / h) * 1.3 * pace(true);
+                // One swipe goes no further than the next piece of a station that shows several (back from the first
+                // one, or on from the last, it leaves the station as anywhere else).
+                const k0 = Math.floor(drag.from + 1e-6);
+                const at = drag.from - k0;
+                const own = (dy < 0 ? at < CHOREO - 0.02 : at < CHOREO + 0.02 && at > 0.02) ? pieceStep(wrap(k0)) : 0;
+                if (own) target = Math.max(drag.from - own, Math.min(drag.from + own, target));
                 if (dy) lastDir = -Math.sign(dy);
                 // The finger's speed, kept for the coast after it lifts.
                 const dtm = Math.max(8, e.timeStamp - drag.tm) / 1000;
                 drag.tm = e.timeStamp;
-                sv = Math.max(-2.5, Math.min(2.5, sv * 0.5 + (-(dy / h) * 1.3 * pace() / dtm) * 0.5));
+                sv = Math.max(-2.5, Math.min(2.5, sv * 0.5 + (-(dy / h) * 1.3 * pace(true) / dtm) * 0.5));
                 lastInput = performance.now();
+                // No coast there either: let go, it settles on the piece at once.
+                if (own) {
+                    sv = 0;
+                    lastInput -= 1300;
+                }
             }
         };
         const onDown = (e: PointerEvent) => {
@@ -684,7 +705,7 @@ export default function World() {
             const touch = e.pointerType !== "mouse";
             // A mouse press counts only on the piece (a press there opens it); a finger anywhere moves along the path.
             if (!touch && (act === 0 || !overPiece())) return;
-            drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: performance.now(), tm: e.timeStamp, moved: 0, touch };
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: performance.now(), tm: e.timeStamp, moved: 0, touch, from: target };
             if (touch) sv = 0;
         };
         const onUp = (e: PointerEvent) => {
@@ -757,8 +778,8 @@ export default function World() {
         const VIEWS: Record<string, { x: number; y: number; z: number; ty: number; roll: number }> = {
             castle: { x: 3.4, y: 1.7, z: 8.8, ty: 0.75, roll: 0 },
             relic: { x: 0, y: 0.35, z: 6.2, ty: -0.15, roll: 0.02 },
-            banners: { x: 0, y: 1.6, z: 7.5, ty: 0.6, roll: 0 },
-            runes: { x: 0.5, y: 6.5, z: 5.5, ty: -1.4, roll: 0 },
+            stair: { x: 0, y: 1.3, z: 6.6, ty: 0.05, roll: 0 },
+            stack: { x: 0, y: 3.4, z: 5.9, ty: 0.15, roll: 0 },
             seals: { x: 0, y: -0.1, z: 3.5, ty: -0.4, roll: 0 },
             tome: { x: 0, y: 1.75, z: 2.3, ty: -0.35, roll: 0 },
             motes: { x: 0, y: 1.2, z: 8, ty: 0.4, roll: 0 },
@@ -820,7 +841,7 @@ export default function World() {
         let fast = 0;
         let downAt = -1e9;
         const dprTop = dpr;
-        const dprFloor = Math.max(0.75, dpr * 0.8);
+        const dprFloor = Math.max(0.875, dpr * 0.8);
         const adapt = (now: number) => {
             // A single stall (something being fetched or compiled) says nothing about how fast the card draws.
             const gap = now - last;
@@ -871,6 +892,12 @@ export default function World() {
                 // The speed carries the path on, and fades: 0.97 of it kept every sixtieth of a second.
                 // Speed carried in from before cannot sweep the reader through the portal: there it is held low.
                 if (pace() < 0.1) sv = Math.max(-0.06, Math.min(0.06, sv));
+                // Nor past the pieces of a station that shows several: there it stops, and settles on the next (below).
+                const at = wrap(target);
+                if (sv && at % 1 < CHOREO - 1e-3 && pieceStep(Math.floor(at))) {
+                    sv = 0;
+                    lastInput = now - 1300;
+                }
                 target += sv * dt;
                 sv *= Math.pow(0.97, dt * 60);
                 if (Math.abs(sv) < 1e-4) sv = 0;
@@ -881,7 +908,12 @@ export default function World() {
                 const u = target - k0;
                 // Not inside the portal: there the reader goes on or back only by scrolling.
                 // Nor in a flight from one station to the next: stopped there, the camera stays where it is.
-                if (u > CHOREO + 1e-4 && pace() >= 0.1 && !glideOf(((k0 % N) + N) % N)) {
+                const step = pieceStep(((k0 % N) + N) % N);
+                // Stopped between two pieces, it goes on to the next one the way the reader was going, or back if they
+                // had hardly left.
+                const on = lastDir > 0 ? Math.floor(u / step + 0.75) : Math.ceil(u / step - 0.75);
+                if (step && u < CHOREO) target += (k0 + on * step - target) * (1 - Math.exp(-dt * 3));
+                else if (u > CHOREO + 1e-4 && pace() >= 0.1 && !glideOf(((k0 % N) + N) % N)) {
                     // Past a third of the change the way the reader was going, it carries on; short of that, it goes back.
                     const into = (u - CHOREO) / (1 - CHOREO);
                     const goal = (lastDir > 0 ? into > 0.33 : into > 0.67) ? k0 + 1 : k0 + CHOREO;
@@ -1024,8 +1056,8 @@ export default function World() {
             };
             /**
              * From one station to the next, one camera on one curve instead of the cut, `u` 0..1 along it. From the
-             * banners: up and round past the banners' crown, high over the gap, then banking
-             * down onto the circle. Every other flight: the crane move of arcWay, the eyes handing over steadily from
+             * stair: up and round past the tower's top, high over the gap, then banking
+             * down onto the device. Every other flight: the crane move of arcWay, the eyes handing over steadily from
              * the piece left behind to the next one. Either way it settles into the next station's own view.
              */
             const flyOver = (u: number, sNow: number, gl: Glide) => {
@@ -1041,16 +1073,16 @@ export default function World() {
                 const l = gaze.points;
                 l[0]!.copy(p0);
                 l[5]!.copy(ahead);
-                if (gl.banners) {
+                if (gl.over) {
                     overWay(a, b, g);
-                    henge.set(b.x, b.y + FLOOR, b.z);
+                    landed.set(b.x, b.y + FLOOR, b.z);
                     // The eyes hold on the column while the camera goes round it, so it turns against the mist behind;
-                    // then they hand over across the gap to the circle and settle into its own view. Always on something
+                    // then they hand over across the gap to the device and settle into its own view. Always on something
                     // five or more away, so the view never whips.
                     l[1]!.set(a.x, a.y + FLOOR + 2.2, a.z);
                     l[2]!.set(a.x, a.y + FLOOR + 3.4, a.z);
                     l[3]!.copy(a).lerp(b, 0.7).setY(b.y + FLOOR + 0.5);
-                    l[4]!.copy(henge);
+                    l[4]!.copy(landed);
                 } else {
                     arcWay(g);
                     // The eyes go from the piece left behind to the next at an even pace, dipping a little at the top
@@ -1099,8 +1131,8 @@ export default function World() {
             const gliding = !!flightOn && next === from + 1;
             root.toggleAttribute("data-flight", (flying || gliding) && tp > 0.06 && tp < 0.93);
             sunFor = -1;
-            // The mist hangs in view the whole time at the banners and at the circle, so it neither pops in when the flight
-            // starts nor vanishes once there; it leaves only with the circle's own view, in the cut to the next station.
+            // The mist hangs in view the whole time at the stair and at the device, so it neither pops in when the flight
+            // starts nor vanishes once there; it leaves only with the device's own view, in the cut to the next station.
             // Leaves along a flight that starts from the end of another one are there from that first flight on.
             for (const gl of glides) {
                 const on = from === gl.k || from === gl.k + 1 || (from === gl.k - 1 && !!glideOf(from));
@@ -1113,7 +1145,7 @@ export default function World() {
                     pts[0]!.copy(scout.position);
                     pose(scout, gl.k + 1, 0);
                     pts[5]!.copy(scout.position);
-                    if (gl.banners) overWay(stations[gl.k]!.home, stations[gl.k + 1]!.home, pts);
+                    if (gl.over) overWay(stations[gl.k]!.home, stations[gl.k + 1]!.home, pts);
                     else arcWay(pts);
                     gl.way.place(stations[gl.k]!.home, stations[gl.k + 1]!.home, new THREE.CatmullRomCurve3(pts).getSpacedPoints(40));
                     gl.placed = true;
@@ -1227,7 +1259,16 @@ export default function World() {
                 if (!st.group.visible) return;
                 if (st.since < 0) st.since = time;
                 // The station's own choreography, by how far the reader has scrolled through it.
-                st.scrub?.(st.k === from ? clamp01((f - from) / CHOREO) : 0);
+                const own = st.k === from ? clamp01((f - from) / CHOREO) : 0;
+                st.scrub?.(own);
+                // The words that go with the piece in front take each other's place as it does.
+                const front = Math.round(own * (st.each.length - 1));
+                if (st.each.length && front !== st.front) {
+                    st.each[st.front]?.removeAttribute("data-on");
+                    st.each[front]!.setAttribute("data-on", "");
+                    if (st.k === act) decode(st.each[front]!, 900, 0.3);
+                    st.front = front;
+                }
                 const t = st.since < 0 ? 0 : moving ? time - st.since : 10;
                 // The keep stays whole as the page leaves it: the camera draws back from it instead (see pose).
                 st.parts.forEach((part) => part.update(t));
@@ -1236,8 +1277,10 @@ export default function World() {
                 st.group.rotation.y = 0;
                 // The rolling projects: the one being left rolls up and out, the next rolls up into its place.
                 st.group.position.copy(st.home);
-                // It comes up out of the mist behind the one in view as the reader scrolls through that one.
-                if (coming) st.group.position.y -= (1 - smooth(clamp01((f - from) / CHOREO / 0.75))) * (st.el.dataset.world === "seals" ? 28 : 14);
+                // It comes up out of the mist behind the one in view as the reader scrolls through that one; behind the
+                // stair and the device only once the camera has left, so nothing stands behind what is being read.
+                const upBy = pieceStep(from) && st.el.dataset.world !== "tome" ? changing / 0.4 : (f - from) / CHOREO / 0.75;
+                if (coming) st.group.position.y -= (1 - smooth(clamp01(upBy))) * (st.el.dataset.world === "seals" ? 28 : 14);
                 st.group.rotation.x = 0;
                 st.group.rotation.z = 0;
                 if (rollStep >= 0 && (st.k === from || st.k === next)) {
@@ -1303,19 +1346,8 @@ export default function World() {
                 });
             });
 
-            // Snow falls; fog drifts.
+            // Fog drifts.
             if (moving && ground.visible) {
-                for (let i = 0; i < count; i++) {
-                    const j = i * 3 + 1;
-                    flakes[j] = flakes[j]! - dt * (0.25 + (i % 7) * 0.04);
-                    if (flakes[j]! < FLOOR) flakes[j] = FLOOR + 9;
-                    // Blown across by the wind, in gusts, each flake at its own pace; round again off the far side.
-                    const gust = 0.6 + 0.4 * Math.sin(time * 0.23 + (i % 5)) ** 2;
-                    let fx = flakes[j - 1]! + (Math.sin(time * 0.6 + i) * 0.08 + (0.35 + (i % 11) * 0.06) * gust) * dt;
-                    if (fx > 12) fx = -12;
-                    flakes[j - 1] = fx;
-                }
-                flakeGeo.attributes.position!.needsUpdate = true;
                 banks.forEach((b) => (b.s.position.x = b.x0 + Math.sin(time * 0.05 * b.v + b.x0) * 6));
             }
 

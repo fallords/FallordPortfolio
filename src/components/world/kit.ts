@@ -361,6 +361,12 @@ export function outlineOf(pieces: Piece[]) {
 
 export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+/** Which of a station's `n` pieces is in front at `s` of its stretch (0..n-1): it rests at each, then moves on to the next. */
+export const dwell = (s: number, n: number) => {
+    const c = clamp01(s) * (n - 1);
+    return Math.floor(c) + smooth(smooth(c % 1));
+};
+
 /** A standing stone, irregular, with a sigil cut into its face glowing faintly; rubble at its foot. */
 export function standingStone(mats: Mats, seed: number, h = 2.6, w = 0.95, sigil = true) {
     const geo = new RoundedBoxGeometry(w, h, 0.42, 4, 0.14);

@@ -196,7 +196,7 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
     const needles = new THREE.TextureLoader().load("/hero/needles.webp");
     needles.colorSpace = THREE.SRGBColorSpace;
     needles.anisotropy = 4;
-    const pineMat = new THREE.MeshStandardMaterial({ map: needles, alphaTest: 0.42, roughness: 1, side: THREE.DoubleSide });
+    const pineMat = new THREE.MeshLambertMaterial({ map: needles, alphaTest: 0.42, reflectivity: 0, side: THREE.DoubleSide });
     pineMat.onBeforeCompile = (shader) => {
         standing(shader, shared);
         // Both sides of a bough are lit as its upper side is: the tree shades as one soft cone, not as loose cards.
@@ -227,7 +227,7 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
         () => {},
     );
 
-    const built = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide });
+    const built = new THREE.MeshLambertMaterial({ vertexColors: true, reflectivity: 0, flatShading: true, side: THREE.DoubleSide });
     built.onBeforeCompile = (shader) => standing(shader, shared);
     built.customProgramCacheKey = () => "hero-built";
     const panes = paneMat();
