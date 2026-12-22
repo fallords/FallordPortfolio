@@ -307,7 +307,7 @@ const WARP = { x: { c: 1, s: 5, k: 6.608917, t0: 0.502219 }, z: { c: 3, s: 5, k:
 const warpGLSL = (v: string, w: { c: number; s: number; k: number; t0: number }) => `(${w.t0.toFixed(6)} + asinh((${v} - ${w.c.toFixed(3)}) / ${w.s.toFixed(6)}) / ${w.k.toFixed(6)})`;
 const LAND = { n: 257, low: -6, range: 26 }; // GRID, LOW and RANGE of the script
 
-/** The land's net from its heights (moor-height.bin), every `skip`th point of it. */
+/** The land's net from its heights (moor-height.dat), every `skip`th point of it. */
 function landNet(heights: Uint16Array, skip: number) {
     const n = (LAND.n - 1) / skip + 1;
     const at = (w: { c: number; s: number; k: number; t0: number }, i: number) => w.c + w.s * Math.sinh(w.k * (i / (n - 1) - w.t0));
@@ -398,8 +398,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(vClip), min(hazeAt(vFogDepth, vGr
     land.renderOrder = 1; // after the keep and the trees, so what they hide of it is never shaded
     land.frustumCulled = false; // it is all round the camera
 
-    fetch("/hero/moor-height.bin")
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.statusText))))
+    // Not .bin: download managers (IDM) take files so named away from the page and answer 204 with nothing in it.
+    fetch("/hero/moor-height.dat")
+        .then((r) => (r.status === 200 ? r.arrayBuffer() : Promise.reject(new Error(r.statusText))))
         .then(
             (b) => {
                 land.geometry.dispose();

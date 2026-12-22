@@ -3,7 +3,7 @@ The keep's moor: one stretch of land from the keep to the far mountains, worn by
 Needs numpy, scipy and Pillow:  py scripts/make-moor.py
 
 Writes to public/hero/:
-  moor-height.bin   heights on a GRID x GRID net, little-endian uint16, 0..65535 standing for LOW..LOW+RANGE
+  moor-height.dat   heights on a GRID x GRID net, little-endian uint16, 0..65535 standing for LOW..LOW+RANGE
   moor-colour.jpg   snow and rock, with the light that never changes baked in: hollows shut in, hills shading hills
   moor-normal.jpg   the ground's normals, in world space
   moor-low.png      heights round the keep for the spindrift (hero-extra GROUND)
@@ -240,7 +240,7 @@ def main(size):
     soft = ndimage.gaussian_filter(H, size / GRID * .42)
     M = ndimage.map_coordinates(soft, np.meshgrid(gt * size - .5, gt * size - .5, indexing="ij"), order=1, mode="nearest")
     assert M.min() > LOW and M.max() < LOW + RANGE, (M.min(), M.max())
-    ((M - LOW) / RANGE * 65535 + .5).astype("<u2").tofile(OUT / "moor-height.bin")
+    ((M - LOW) / RANGE * 65535 + .5).astype("<u2").tofile(OUT / "moor-height.dat")
     stand = lambda x, z: float(ndimage.map_coordinates(M, [[to(AZ, z) * (GRID - 1)], [to(AX, x) * (GRID - 1)]], order=1)[0])
 
     g = np.linspace(-28, 28, 128, endpoint=False) + 28 / 128
