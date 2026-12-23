@@ -122,7 +122,7 @@ export function stack(mats: Mats, phone: boolean): Built {
     power.position.set(0.72, 0.012, 0.52);
     layers[4]!.add(power);
 
-    const light = new THREE.PointLight(0xdfe9ff, 5, 6, 2);
+    const light = new THREE.PointLight(0xdfe9ff, 16, 7, 2);
     light.position.set(-1.2, 1.7, 2.2);
     group.add(light);
 

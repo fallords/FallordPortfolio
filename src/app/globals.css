@@ -22,9 +22,9 @@
  * follows without being touched.
  */
 :root {
-  --surface: #2a303c;
-  --surface-card: #313846;
-  --surface-raised: #3b4353;
+  --surface: #161d2b;
+  --surface-card: #1a2132;
+  --surface-raised: #1f283c;
 
   --fg: #ffffff;
   --fg-soft: rgb(255 255 255 / 0.9);
@@ -36,13 +36,13 @@
   --rule-strong: rgb(255 255 255 / 0.42);
 
   /* The mist, lit and in shade: every page that isn't the stage stands in it. Dark enough for white to be read on. */
-  --mist: radial-gradient(ellipse 90% 80% at 60% 35%, #6d7383, #434957);
+  --mist: radial-gradient(ellipse 90% 80% at 60% 35%, #333e55, #202739);
 
   /* A deep signal green: about 6.2:1 against the dark as text, and the same for black ink on it. */
   --green: #19a352;
   /* White, as everything said over the mist is: amber and green fall under 4.5:1 there. */
   --accent: #ffffff;
-  --accent-ink: #1d222b;
+  --accent-ink: #0f141f;
   --accent-text: var(--accent);
   --accent-wash: rgb(255 255 255 / 0.08);
   --accent-line: rgb(255 255 255 / 0.6);
@@ -51,8 +51,8 @@
   --field: #dddddd;
   --field-ink: #050505;
 
-  --cloak: #4a5366;
-  --cloak-bright: #6d7383;
+  --cloak: #232d42;
+  --cloak-bright: #333e55;
   /* What you are pointing at (hover, the active item). */
   --gold: var(--accent);
 
@@ -96,8 +96,8 @@ html {
   scroll-padding-top: 4.5rem;
   /* Dark slate rather than the browser's white bar; its own controls dark as well. */
   color-scheme: dark;
-  scrollbar-color: rgb(255 255 255 / 0.4) #434957;
-  background: #5b6170;
+  scrollbar-color: rgb(255 255 255 / 0.4) #202739;
+  background: #2b3449;
   /*
    * A tap on a phone flashes the thing tapped. The default flash is a grey-blue
    * box from the browser's own palette; this is the site's ink, faint.
@@ -588,11 +588,11 @@ html[data-intro="leaving"] .intro-fill {
 }
 
 .veil-stone {
-  fill: rgb(38 43 54 / 0.4);
+  fill: rgb(18 23 34 / 0.4);
 }
 
 .veil-floor line {
-  stroke: rgb(28 32 42 / 0.4);
+  stroke: rgb(13 17 27 / 0.4);
 }
 
 .veil-ring {
@@ -685,7 +685,7 @@ html[data-intro="leaving"] .intro-fill {
   line-height: 1.05;
   overflow-wrap: anywhere;
   text-wrap: balance;
-  text-shadow: 0 1px 14px rgb(52 60 72 / 0.5);
+  text-shadow: 0 1px 14px rgb(24 32 46 / 0.5);
 }
 
 .veil-text {
@@ -695,7 +695,7 @@ html[data-intro="leaving"] .intro-fill {
   line-height: 1.6;
   text-wrap: balance;
   color: rgb(255 255 255 / 0.95);
-  text-shadow: 0 1px 8px rgb(52 60 72 / 0.35);
+  text-shadow: 0 1px 8px rgb(24 32 46 / 0.35);
 }
 
 .veil-code {
@@ -734,7 +734,7 @@ html[data-intro="leaving"] .intro-fill {
 .veil-btn:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
-  background: rgb(16 19 24 / 0.2);
+  background: rgb(7 10 15 / 0.2);
 }
 
 .veil-btn:focus-visible {

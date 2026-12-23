@@ -24,7 +24,7 @@ export function drift(mats: Mats, phone: boolean, pages: boolean) {
     // Thin mist the camera passes through high over the gap.
     const mist: THREE.Sprite[] = [];
     for (let i = 0; i < (phone ? 4 : 9); i++) {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0xc0c6d4, transparent: true, opacity: 0.1 + hash(i, 41) * 0.08, depthWrite: false }));
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: mats.soft, color: 0x848d9e, transparent: true, opacity: 0.1 + hash(i, 41) * 0.08, depthWrite: false }));
         s.scale.set(7 + hash(i, 42) * 7, 3 + hash(i, 43) * 2, 1);
         group.add(s);
         mist.push(s);

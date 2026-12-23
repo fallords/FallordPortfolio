@@ -21,7 +21,7 @@ export const GAP = 12; // between stations along the path
 export const CHOREO = 0.6;
 export const NEAR = 8; // how far in front of its station the camera stands when the block is centred
 export const FLOOR = -1.6; // the ground under the stations
-export const MIST = 0x98a1ae;
+export const MIST = 0x687281; // the air at night
 export const VOID = 40; // how far above the moor the stations after the keep float, in the mist where no ground shows
 export const EMBER = 0xffa04a;
 

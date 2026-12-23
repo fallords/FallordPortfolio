@@ -58,8 +58,8 @@ float hazeAt(float depth, float y) {
     float low = clamp((${FLOOR.toFixed(2)} - y) * 0.35, 0.0, 0.6);
     return 1.0 - (1.0 - f) * (1.0 - low);
 }`;
-export const SKY_LOW = new THREE.Color(0x868c9d);
-export const SKY_HIGH = new THREE.Color(0xb3b9c8);
+export const SKY_LOW = new THREE.Color(0x5b6374);
+export const SKY_HIGH = new THREE.Color(0x7b8495);
 
 /*
  * The moor's height round the keep, worked out with the moor (public/hero/moor-low.png, set by moor()), for

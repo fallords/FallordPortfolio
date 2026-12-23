@@ -17,7 +17,7 @@ import { stack } from "./world/stations/about";
 import { seals } from "./world/stations/certs";
 import { tome } from "./world/stations/writing";
 import { ARRIVE, MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
-import { CutPass, voidBackground } from "./world/post";
+import { CutPass, nightGrade, voidBackground } from "./world/post";
 import { drift } from "./world/drift";
 import { CHOREO, GAP, NEAR, FLOOR, MIST, VOID, hash, smooth, noiseTexture, softTexture, Mats, BOX, Built, clamp01 } from "./world/kit";
 import "./world.css";
@@ -214,7 +214,7 @@ export default function World() {
         // Asking the card how each shader fared holds the frame up until it answers: only worth it while developing.
         renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
         renderer.setPixelRatio(dpr);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMapping = nightGrade();
         // Held down: the mist stays pale, the pieces in it read darker and more solid against it.
         renderer.toneMappingExposure = 0.84;
         renderer.shadowMap.enabled = !phone;
@@ -239,17 +239,17 @@ export default function World() {
         const fog = new THREE.FogExp2(MIST, 0.04);
         scene.fog = fog;
         const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
-        // The light, as a winter photograph: a cool sky over a darker ground (hemisphere), a low sun a touch warm on the
+        // The light, as a winter night with a moon: a cool sky over a darker ground (hemisphere), a low light a touch warm on the
         // lit faces with long soft shadows, a cold rim from behind that picks out every edge against the mist, and a
         // faint studio reflection on every surface (environment) so stone, ice and wood have some sheen in the shade.
-        scene.add(new THREE.HemisphereLight(0xd6e0ee, 0x2f3540, 0.6));
+        scene.add(new THREE.HemisphereLight(0xd6e0ee, 0x2f3540, 0.36));
         const pmrem = new THREE.PMREMGenerator(renderer);
         scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        scene.environmentIntensity = 0.14;
+        scene.environmentIntensity = 0.1;
         pmrem.dispose();
-        const rim = new THREE.DirectionalLight(0xc4d4ff, 1.3);
+        const rim = new THREE.DirectionalLight(0xc4d4ff, 0.9);
         scene.add(rim, rim.target);
-        const sun = new THREE.DirectionalLight(0xfff0de, 3.6) /* set for each station by sunAt */;
+        const sun = new THREE.DirectionalLight(0xfff0de, 1.75) /* set for each station by sunAt */;
         sun.castShadow = !phone;
         sun.shadow.mapSize.setScalar(weak ? 1024 : 2048);
         sun.shadow.camera.left = sun.shadow.camera.bottom = -5;
@@ -375,7 +375,7 @@ export default function World() {
             rim.target.updateMatrixWorld();
             // Over the keep's snow the sun is held down and cooled, so the snow lies grey-blue, as igloo's, not white.
             const snow = (k <= 0 ? 1 - t : 0) + (k2 <= 0 ? t : 0);
-            sun.intensity = 3.6 - 1.7 * snow;
+            sun.intensity = 1.75 - 0.83 * snow;
             sun.color.copy(SUN).lerp(SNOW_SUN, snow);
         };
         let sunFor = -1; // how far the sun has gone from `from` to `next` during a flight with one camera, -1 when the cut decides

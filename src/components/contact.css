@@ -69,7 +69,7 @@ html[data-stage] .w-text .contact-ways a {
     inset: 1.25rem;
     border: solid currentColor;
     border-width: 1.5px 1.5px 0 0;
-    filter: drop-shadow(0 0 4px rgb(40 46 56 / 0.6));
+    filter: drop-shadow(0 0 4px rgb(18 24 36 / 0.6));
     rotate: 45deg;
   }
 

@@ -115,7 +115,7 @@
     justify-content: center;
     border: 1px solid rgb(255 255 255 / 0.35);
     color: var(--fg);
-    background: rgb(40 45 54 / 0.25);
+    background: rgb(18 24 34 / 0.25);
     backdrop-filter: blur(6px);
     transition:
       background-color 200ms ease,
@@ -124,7 +124,7 @@
 
   .hud-menu[aria-expanded="true"] {
     border-color: var(--fg);
-    background: rgb(40 45 54 / 0.5);
+    background: rgb(18 24 34 / 0.5);
   }
 
   .hud-nav {
@@ -134,7 +134,7 @@
     display: grid;
     align-content: center;
     padding: 6rem 1.75rem 4rem;
-    background: rgb(28 32 39 / 0.82);
+    background: rgb(13 17 25 / 0.82);
     backdrop-filter: blur(14px);
     opacity: 0;
     visibility: hidden;

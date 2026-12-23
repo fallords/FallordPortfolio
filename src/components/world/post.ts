@@ -15,6 +15,28 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 `;
 
 /**
+ * The night's print: filmic tone mapping, then blacks set down, a firmer curve and a little more colour, so the lanterns
+ * stand warm against the blue. A grain under one step of the screen's keeps the dark sky from banding. Call before any
+ * material is compiled. It is part of every material on a phone, and of the last pass elsewhere.
+ */
+export function nightGrade() {
+    const chunk = THREE.ShaderChunk as Record<string, string>;
+    chunk.tonemapping_pars_fragment = chunk.tonemapping_pars_fragment!.replace(
+        "vec3 CustomToneMapping( vec3 color ) { return color; }",
+        /* glsl */ `vec3 CustomToneMapping( vec3 color ) {
+    vec3 c = pow( ACESFilmicToneMapping( color ), vec3( 1.0 / 2.2 ) );
+    c = max( c - 0.045, 0.0 ) * 1.12;
+    c = min( c, 1.0 );
+    c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.55 );
+    c = max( mix( vec3( dot( c, vec3( 0.3, 0.59, 0.11 ) ) ), c, 1.12 ), 0.0 );
+    c += ( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 ) / 170.0;
+    return pow( max( c, 0.0 ), vec3( 2.2 ) );
+}`,
+    );
+    return THREE.CustomToneMapping;
+}
+
+/**
  * The change of scene between two stations: A (the one being left) and B (the one arriving), each from its own camera.
  * As `progress` goes 0 to 1 a diagonal "ice cut" climbs from the lower left, its edge clean and antialiased, a thin
  * bright line with a soft glow; the old view drifts up and away, the new one rises from below, with a light spectral
@@ -206,9 +228,9 @@ export function voidBackground() {
         uTime: { value: 0 },
         uProgress: { value: 0 },
         uAspect: { value: 1 },
-        uC1: { value: new THREE.Color(0x696e7c) },
-        uC2: { value: new THREE.Color(0x999eac) },
-        uC3: { value: new THREE.Color(0xb1b6c4) },
+        uC1: { value: new THREE.Color(0x464d5b) },
+        uC2: { value: new THREE.Color(0x68707f) },
+        uC3: { value: new THREE.Color(0x798192) },
     };
     const group = new THREE.Group();
 

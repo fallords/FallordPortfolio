@@ -35,7 +35,7 @@ export function relic(_mats: Mats, seed: number, phone = false): Built {
     // spectral fringe at the edges (dispersion), the baked chips and fractures in the normal and roughness (clear on
     // most faces, frosted in patches), and a smooth clearcoat over them so every flat chip flashes as it turns.
     const mat = new THREE.MeshPhysicalMaterial({
-        color: 0xf6f9fc,
+        color: phone ? 0x4d6485 : 0xf6f9fc, // see-through ice without refraction: dark in itself, bright only where it reflects
         metalness: 0,
         roughness: 0.32,
         roughnessMap: rough,
@@ -50,7 +50,7 @@ export function relic(_mats: Mats, seed: number, phone = false): Built {
         dispersion: phone ? 0 : 0.35,
         attenuationColor: new THREE.Color(0x83a1c5),
         attenuationDistance: 7,
-        envMapIntensity: 1.3,
+        envMapIntensity: phone ? 1.6 : 1.3,
         specularIntensity: 1,
         clearcoat: 1,
         clearcoatRoughness: 0.08,

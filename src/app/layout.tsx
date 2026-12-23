@@ -21,7 +21,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#747a8a",
+  themeColor: "#37425a",
 };
 
 const TITLE = "Fadhlan Bani · Developer & designer";
