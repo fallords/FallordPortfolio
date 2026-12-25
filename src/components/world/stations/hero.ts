@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FLOOR, hash, smooth, Mats, Piece, Assembly, assemble, wallOf, crenelsOf, towerOf, Built, outlineOf, clamp01 } from "../kit";
-import { smokeFrom, numerals, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, GROUND, KEEP, revealed, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
+import { smokeFrom, numerals, spindrift, flakes, keepStone, survey, keepCore, snowDrifts, bakedLight, GROUND, KEEP, revealed, SKY_FOG, SKY_LOW, SKY_HIGH, WIND } from "./hero-extra";
 import { keepDress, settlement } from "./hero-dress";
 
 // Squared stone with sharp arrises: a rounded block reads as a toy brick. The joints are the shader's (keepStone).
@@ -423,6 +423,7 @@ export function moor(phone: boolean, windMap: THREE.Texture, mats: Mats) {
     const mat = new THREE.MeshLambertMaterial({ reflectivity: 0 }); // snow has no shine worth its cost: this fills most of the screen
     mat.onBeforeCompile = (shader) => {
         revealed(shader, shared, `\nuniform sampler2D tAlbedo;\nuniform sampler2D tNormal;\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;`);
+        bakedLight(shader, "vGround");
         shader.uniforms.tAlbedo = { value: albedo };
         shader.uniforms.tNormal = { value: normals };
         shader.uniforms.uSkyLow = { value: SKY_LOW };

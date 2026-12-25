@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
+import { EMBER, FLOOR, hash, fbm, Mats, clamp01 } from "../kit";
+import places from "./hero-places.json";
 
 /*
  * What keeps the hero alive once the keep has formed: the moor round it (its mist and drifts),
@@ -73,6 +74,100 @@ const level = new THREE.DataTexture(new Uint8Array([85, 85, 85, 255]), 1, 1);
 level.needsUpdate = true;
 export const GROUND: THREE.IUniform<THREE.Texture> = { value: level };
 
+/** A place beside a house or a lantern, turned with it. */
+export const beside = (a: number[], x: number, y: number, z: number) => {
+    const c = Math.cos(a[3]!);
+    const s = Math.sin(a[3]!);
+    return [a[0]! + x * c + z * s, a[1]! + y, a[2]! - x * s + z * c];
+};
+/** The lamps on the moor, each the flame's place: the cottages' windows and the lanterns along the path. */
+export const FIRES = [...places.houses.map((a) => beside(a, 0, 0.23, 0.36)), ...places.posts.map((a) => beside(a, 0.09, 0.31, 0))];
+const GATE = [0, FLOOR + 0.3, 1.5];
+
+/**
+ * The light the lamps throw on what stands round them, and the shade under what stands on the snow, baked once into one
+ * picture laid over the moor: red is how much lamplight falls there (its root, for the dim ends), green how shut in it
+ * is, blue and alpha which way (x, z) the light comes from. So 16 lamps cost a frame one look at a texture.
+ */
+const BAKE = { n: 384, span: 26, x: 1, z: -2 };
+let baked: THREE.DataTexture | null = null;
+function bake() {
+    if (baked) return baked;
+    const { n, span } = BAKE;
+    const data = new Uint8Array(n * n * 4);
+    const lamps = [...FIRES, GATE];
+    const pines = places.pines.map((a) => [a[0]!, a[2]!, a[3]! * 0.24] as const);
+    const wall = 2.1 * 0.55; // as in snowDrifts
+    for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+            const x = BAKE.x + ((i + 0.5) / n - 0.5) * span;
+            const z = BAKE.z + ((j + 0.5) / n - 0.5) * span;
+            const H = 0.31; // a flame's height over the snow
+            let lit = 0;
+            let dx = 0;
+            let dz = 0;
+            for (const [lx, , lz] of lamps) {
+                const d2 = (lx! - x) ** 2 + (lz! - z) ** 2;
+                if (d2 > 9) continue;
+                const e = (H / Math.sqrt(d2 + H * H)) ** 2.2 * (1 - d2 / 9) ** 2;
+                const d = Math.sqrt(d2 + 0.02);
+                lit += e;
+                dx += (e * (lx! - x)) / d;
+                dz += (e * (lz! - z)) / d;
+            }
+            let open = 1;
+            const under = (d: number, soft: number, much: number) => (open *= 1 - much * Math.exp(-Math.max(0, d) / soft));
+            for (const [px, pz, r] of pines) {
+                const d = Math.hypot(px - x, pz - z);
+                if (d < r + 1) under(d - r * 0.5, r * 0.5, 0.6);
+            }
+            for (const p of places.posts) under(Math.hypot(p[0]! - x, p[2]! - z) - 0.03, 0.06, 0.5);
+            for (const h of places.houses) {
+                const c = Math.cos(h[3]!);
+                const s = Math.sin(h[3]!);
+                const u = Math.abs((x - h[0]!) * c - (z - h[2]!) * s) - 0.42;
+                const v = Math.abs((x - h[0]!) * s + (z - h[2]!) * c) - 0.32;
+                under(Math.hypot(Math.max(0, u), Math.max(0, v)), 0.13, 0.6);
+            }
+            const box = Math.hypot(Math.max(0, Math.abs(x) - wall - 0.1), Math.max(0, Math.abs(z) - wall - 0.1));
+            const tower = Math.hypot(Math.abs(x) - wall, Math.abs(z) - wall) - 0.36;
+            under(Math.min(box, tower), 0.22, 0.65);
+            // Nothing at the picture's rim: beyond it the rim's own colour goes on.
+            const rim = clamp01((span / 2 - Math.max(Math.abs(x - BAKE.x), Math.abs(z - BAKE.z))) / 1.5);
+            const k = (j * n + i) * 4;
+            data[k] = 255 * Math.sqrt(Math.min(1, lit)) * rim;
+            data[k + 1] = 255 * (1 - open) * rim;
+            data[k + 2] = 127.5 + (127.5 * dx) / Math.max(lit, 1e-4);
+            data[k + 3] = 127.5 + (127.5 * dz) / Math.max(lit, 1e-4);
+        }
+    baked = new THREE.DataTexture(data, n, n);
+    baked.minFilter = baked.magFilter = THREE.LinearFilter;
+    baked.needsUpdate = true;
+    return baked;
+}
+/** How far the lamps on the moor are lit, 0..1 with their flicker. */
+export const LAMPLIGHT: THREE.IUniform<number> = { value: 0 };
+
+/** Gives a lit material the baked lamplight and shade; `at` is its varying holding the place in the world. */
+export function bakedLight(shader: THREE.WebGLProgramParametersWithUniforms, at: string, shade = true) {
+    shader.uniforms.tBaked = { value: bake() };
+    shader.uniforms.uLamplight = LAMPLIGHT;
+    const c = new THREE.Color(EMBER);
+    shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform sampler2D tBaked;\nuniform float uLamplight;")
+        .replace(
+            "#include <lights_fragment_end>",
+            `#include <lights_fragment_end>
+vec4 bakedAt = texture2D(tBaked, (${at}.xz - vec2(${BAKE.x.toFixed(1)}, ${BAKE.z.toFixed(1)})) / ${BAKE.span.toFixed(1)} + 0.5);
+${shade ? "reflectedLight.indirectDiffuse *= 1.0 - bakedAt.g;\nreflectedLight.directDiffuse *= 1.0 - bakedAt.g * 0.7;" : ""}
+const float lampY = ${(FLOOR + 0.2).toFixed(2)};
+vec3 lampWay = normalize((viewMatrix * vec4(bakedAt.b * 2.0 - 1.0, clamp((lampY - ${at}.y) * 2.5, -1.5, 0.8), bakedAt.a * 2.0 - 1.0, 0.0)).xyz);
+// The lamps hang low: what stands over them gets less and less of their light.
+float lampReach = 1.0 - smoothstep(${(FLOOR + 0.3).toFixed(2)}, ${(FLOOR + 1.3).toFixed(2)}, ${at}.y);
+reflectedLight.directDiffuse += vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}) * diffuseColor.rgb * (bakedAt.r * bakedAt.r * lampReach * uLamplight * 1.3 * (0.15 + 0.85 * max(0.0, dot(normal, lampWay))));`,
+        );
+}
+
 /**
  * Snow blown up against the keep: a sheet laid over the level ground round it, lifted into banks along the foot of
  * the curtain walls and round the towers, deeper on the windward side; everywhere else it lies under the ground and
@@ -99,7 +194,16 @@ export function snowDrifts() {
         p.setY(i, -0.35 + Math.max(bank, round) * windward * lumpy);
     }
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xd5dbe3, reflectivity: 0 }));
+    const mat = new THREE.MeshLambertMaterial({ color: 0xd5dbe3, reflectivity: 0 });
+    mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vAt;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAt;");
+        bakedLight(shader, "vAt");
+    };
+    mat.customProgramCacheKey = () => "hero-piled";
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.position.y = FLOOR;
     return {
@@ -150,6 +254,7 @@ if (behind < 0.0 && !(uReveal > 0.0 && cellHash(gCell + 7.0) < 0.18 && behind > 
 /** revealed(), and misted toward the same sky as the ground, so nothing on the far slopes stands out of the mist. */
 export function standing(shader: THREE.WebGLProgramParametersWithUniforms, shared: Shared) {
     revealed(shader, shared, "\nuniform vec3 uSkyLow;\nuniform vec3 uSkyHigh;");
+    bakedLight(shader, "vGround", false);
     shader.uniforms.uSkyLow = { value: SKY_LOW };
     shader.uniforms.uSkyHigh = { value: SKY_HIGH };
     shader.fragmentShader = shader.fragmentShader
@@ -549,6 +654,7 @@ export function keepStone(mat: THREE.MeshStandardMaterial) {
     mat.roughness = 1;
     mat.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
+        bakedLight(shader, "vKeep", false);
         shader.vertexShader = shader.vertexShader
             .replace("#include <common>", "#include <common>\nvarying vec3 vKeep;\nvarying vec3 vKN;\nvarying vec3 vBox;\nvarying vec3 vLN;\nvarying float vTone;\nattribute vec4 aFrontLight;\nattribute vec4 aBackLight;\nvarying float vOpen;")
             .replace(
@@ -589,6 +695,12 @@ varying vec3 vBox;
 varying vec3 vLN;
 varying float vTone;
 varying float vOpen;
+float wearHash(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
+float wear(vec2 x) {
+    vec2 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wearHash(i), wearHash(i + vec2(1, 0)), f.x), mix(wearHash(i + vec2(0, 1)), wearHash(i + 1.0), f.x), f.y);
+}
 ${TRI}${FORM}`,
             )
             .replace(
@@ -624,6 +736,12 @@ float open = clamp(vOpen, 0.0, 1.0);
 diffuseColor.rgb *= mix(0.25, 1.0, open);
 // Shut-in light: darker into the joints, under each block's own lower half and down the keep's lower courses.
 diffuseColor.rgb *= (1.0 - seam * 0.5) * mix(0.62, 1.0, smoothstep(-0.5, 0.15, vBox.y)) * mix(0.7, 1.0, smoothstep(${F}, ${F} + 1.2, vKeep.y));
+// Weather: dark runs where melt has come down the walls, and arrises chipped to paler stone, here and there.
+float along = (vKeep.x - vKeep.z) * 9.0 + (vKeep.x + vKeep.z) * 6.0;
+float runs = smoothstep(0.5, 0.85, wear(vec2(along, vKeep.y * 0.9)) * 0.7 + wear(vec2(along * 2.7, vKeep.y * 1.7 + 9.0)) * 0.3);
+diffuseColor.rgb *= 1.0 - runs * 0.45 * (1.0 - abs(vKN.y));
+float chipped = smoothstep(0.55, 0.75, wear(vec2(along * 2.2, vKeep.y * 30.0))) * smoothstep(0.6, 0.8, mid) * (1.0 - smoothstep(0.86, 0.95, mid));
+diffuseColor.rgb *= 1.0 + chipped * 0.9;
 // Frost: a thin rime in the joints, snow on the faces turned to the sky.
 float speck = 0.6 + 0.4 * sin(vKeep.x * 41.0 + vKeep.y * 23.0 + vKeep.z * 37.0);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.9), smoothstep(0.9, 1.0, mid) * 0.1 * speck + smoothstep(0.6, 0.9, vKN.y) * 0.6 * exposed);`,
@@ -747,6 +865,55 @@ void main() {
         tick: (time: number, t: number) => {
             uniforms.uTime.value = time;
             uniforms.uOpacity.value = clamp01((t - 5.5) / 3);
+        },
+    };
+}
+
+/**
+ * Moonlight breaking through the cloud: slanting shafts between the keep and the mountains, drifting slowly, on one
+ * sheet of light. They fall the way the light over the snow does, from the upper left.
+ */
+export function moonShafts(mats: Mats) {
+    const uniforms = { uTime: { value: 0 }, uOpacity: { value: 0 }, tNoise: { value: mats.stone.bumpMap } };
+    const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 13).translate(0, FLOOR + 5.5, -9),
+        new THREE.ShaderMaterial({
+            uniforms,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            vertexShader: `
+varying vec2 vUv;
+varying vec2 vP;
+void main() {
+    vUv = uv;
+    vP = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+            fragmentShader: `
+uniform sampler2D tNoise;
+uniform float uTime;
+uniform float uOpacity;
+varying vec2 vUv;
+varying vec2 vP;
+void main() {
+    // Along a shaft x grows as y falls; everything across it is noise read on that one line.
+    float across = vP.x + vP.y * 0.62;
+    float broad = texture2D(tNoise, vec2(across * 0.021 + uTime * 0.0016, 0.37)).r;
+    float fine = texture2D(tNoise, vec2(across * 0.075 - uTime * 0.0024, 0.71)).r;
+    float shaft = smoothstep(0.22, 0.7, broad * 0.7 + fine * 0.4);
+    float ends = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.75, vUv.y) * smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);
+    gl_FragColor = vec4(0.5, 0.62, 0.9, shaft * ends * uOpacity);
+}`,
+        }),
+    );
+    mesh.renderOrder = 2;
+    return {
+        mesh,
+        tick: (time: number, opacity: number) => {
+            uniforms.uTime.value = time;
+            uniforms.uOpacity.value = opacity;
+            mesh.visible = opacity > 0;
         },
     };
 }

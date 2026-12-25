@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { EMBER, FLOOR, clamp01, letThrough, litMist, type Mats } from "../kit";
-import { FORM, WIND, smokeFrom, standing, type Shared } from "./hero-extra";
+import { FIRES, FORM, LAMPLIGHT, WIND, beside, moonShafts, smokeFrom, standing, type Shared } from "./hero-extra";
 import places from "./hero-places.json";
 
 /*
@@ -116,7 +116,7 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
     const flagGeo = new THREE.PlaneGeometry(0.46, 0.17, 16, 1).translate(0.23, 0, 0);
     const fp = flagGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < fp.count; i++) fp.setY(i, fp.getY(i) * (1 - (fp.getX(i) / 0.46) * 0.85));
-    const flagMat = new THREE.MeshStandardMaterial({ color: 0x7c2b2a, roughness: 0.95, side: THREE.DoubleSide });
+    const flagMat = new THREE.MeshPhysicalMaterial({ color: 0x7c2b2a, roughness: 0.95, sheen: 0.6, sheenColor: 0xb06a5c, sheenRoughness: 0.5, side: THREE.DoubleSide });
     flagMat.onBeforeCompile = (shader) => {
         letThrough(shader, 3);
         shader.uniforms.uTime = time;
@@ -245,26 +245,24 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
         },
         () => {},
     );
-    const out = (a: number[], x: number, y: number, z: number) => {
-        const c = Math.cos(a[3]!);
-        const s = Math.sin(a[3]!);
-        return [a[0]! + x * c + z * s, a[1]! + y, a[2]! - x * s + z * c];
-    };
-    const fires = [...places.houses.map((a) => out(a, 0, 0.23, 0.36)), ...places.posts.map((a) => out(a, 0.09, 0.31, 0))];
-    const glow = glows(mats, fires);
-    const mist = litMist(mats, fires, 2.4);
-    const smoke = smokeFrom(mats, places.houses.map((a) => [...out(a, 0.22, 0.9, -0.08), 0.4]), 10);
-    group.add(glow, mist.points, smoke.points);
+    const glow = glows(mats, FIRES);
+    const mist = litMist(mats, FIRES, 2.4);
+    const smoke = smokeFrom(mats, places.houses.map((a) => [...beside(a, 0.22, 0.9, -0.08), 0.4]), 10);
+    const shafts = moonShafts(mats);
+    group.add(glow, mist.points, smoke.points, shafts.mesh);
     return {
         group,
         /** t: seconds since the keep was first shown; the fires are lit after the ground has come in. */
         tick: (now: number, t: number) => {
             const lit = clamp01((t - 6) / 2);
             panes.visible = lit > 0;
-            panes.color.setScalar(lit * fire(phone) * (0.95 + 0.05 * Math.sin(now * 6.1) * Math.sin(now * 2.7)));
+            const flicker = 0.95 + 0.05 * Math.sin(now * 6.1) * Math.sin(now * 2.7);
+            panes.color.setScalar(lit * fire(phone) * flicker);
+            LAMPLIGHT.value = lit * flicker;
             glow.material.opacity = lit * 0.55;
             mist.tick(now, lit * 0.5);
             smoke.tick(now, lit);
+            shafts.tick(now, lit * 0.2);
         },
     };
 }

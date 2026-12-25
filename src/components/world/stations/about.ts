@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Mats, Built, dwell, clamp01, hash, smooth } from "../kit";
 import { boardArt, codeArt, sketchArt, LAYER_D as D, LAYER_W as W } from "./about-extra";
+import { iceEnv } from "./works-extra";
 
 /*
  * What I do: one device taken apart, its five layers hanging one over another "from the screen down to the board": the
@@ -39,9 +40,23 @@ export function stack(mats: Mats, phone: boolean): Built {
 
     const base = plate(W, D, 0.12, T);
     const metal = (color: number, roughness = 0.45, metalness = 0.5) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    // Lacquered glass, and metal brushed one way: both need a room to reflect, given them before they are first drawn.
+    const polished = (color: number, roughness: number, metalness: number, more: THREE.MeshPhysicalMaterialParameters) =>
+        new THREE.MeshPhysicalMaterial({ color, roughness, metalness, envMapIntensity: 0.45, ...more });
+    const glass = (color: number) => polished(color, 0.3, 0.1, { clearcoat: 1, clearcoatRoughness: 0.05 });
+    const brushed = (color: number) => polished(color, 0.38, 0.85, { anisotropy: 0.8 });
     const add = (i: number, geo: THREE.BufferGeometry, mat: THREE.Material) => {
         const mesh = new THREE.Mesh(geo, mat);
         mesh.castShadow = mesh.receiveShadow = !mat.transparent;
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+            const room = (renderer: THREE.WebGLRenderer) => {
+                if (mat.envMap) return;
+                mat.envMap = iceEnv(renderer);
+                mat.needsUpdate = true;
+            };
+            mesh.userData.ready = room;
+            mesh.onBeforeRender = room;
+        }
         layers[i]!.add(mesh);
         return mesh;
     };
@@ -49,8 +64,8 @@ export function stack(mats: Mats, phone: boolean): Built {
     const face = (i: number, mat: THREE.Material, w = W, d = D, y = 0.003) => add(i, new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(0, y, 0), mat);
 
     // 0: the screen. Dark glass in a thin metal frame, code on it.
-    add(0, base, metal(0x4a515d));
-    add(0, plate(W - 0.05, D - 0.05, 0.1, 0.01).translate(0, 0.006, 0), metal(0x0b0e14, 0.16, 0.1));
+    add(0, base, brushed(0x4a515d));
+    add(0, plate(W - 0.05, D - 0.05, 0.1, 0.01).translate(0, 0.006, 0), glass(0x0b0e14));
     const code = new THREE.MeshBasicMaterial({ map: codeArt(), transparent: true, depthWrite: false });
     face(0, code, W - 0.16, D - 0.16, 0.009);
 
@@ -69,7 +84,7 @@ export function stack(mats: Mats, phone: boolean): Built {
     });
 
     // 2: the servers. Three blades side by side, finned, their lamps blinking as they work.
-    const steel = metal(0x5d6573);
+    const steel = brushed(0x5d6573);
     add(2, base, metal(0x343a45));
     const blades: THREE.BufferGeometry[] = [];
     const fins: THREE.BufferGeometry[] = [];
@@ -88,7 +103,7 @@ export function stack(mats: Mats, phone: boolean): Built {
     layers[2]!.add(leds);
 
     // 3: the network. Four rows of nodes standing over dark glass, every one joined to the next row's, signals crossing.
-    add(3, base, metal(0x161b25, 0.2, 0.2));
+    add(3, base, glass(0x161b25));
     const rows = [4, 6, 6, 3].map((n, r) => Array.from({ length: n }, (_, k) => new THREE.Vector3((r - 1.5) * 0.6, 0.1, (k - (n - 1) / 2) * 0.2)));
     const nodes = rows.flat();
     const ties: [THREE.Vector3, THREE.Vector3][] = [];
@@ -108,7 +123,7 @@ export function stack(mats: Mats, phone: boolean): Built {
     // 4: the board. The fall alarm's own parts: an ESP32 under its can, the sensor, the LoRa radio and its coil aerial.
     add(4, base, metal(0x15332f, 0.5, 0.1));
     face(4, new THREE.MeshStandardMaterial({ map: boardArt(), transparent: true, roughness: 0.4, metalness: 0.35, depthWrite: false }));
-    const can = metal(0xb3bac4, 0.32, 0.75);
+    const can = brushed(0xb3bac4);
     add(4, mergeGeometries([box(0.46, 0.07, 0.4, -0.5, 0.01, -0.1), box(0.36, 0.06, 0.36, 0.48, 0.01, -0.22), box(0.2, 0.075, 0.17, -W / 2 + 0.08, 0, 0.34)]), can);
     const chips = [box(0.2, 0.035, 0.2, 0.02, 0, 0.24), box(0.1, 0.03, 0.14, 0.02, 0, -0.18), box(0.13, 0.03, 0.09, -0.62, 0, 0.42)];
     for (let k = 0; k < 14; k++) chips.push(box(0.05, 0.022, 0.028, 0.3 + (k % 5) * 0.09, 0, 0.14 + Math.floor(k / 5) * 0.09));

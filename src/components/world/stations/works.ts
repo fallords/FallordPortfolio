@@ -54,6 +54,10 @@ export function relic(_mats: Mats, seed: number, phone = false): Built {
         specularIntensity: 1,
         clearcoat: 1,
         clearcoatRoughness: 0.08,
+        // The thin melt on its faces breaks the light into faint colours, as oil does on water.
+        iridescence: 0.6,
+        iridescenceIOR: 1.35,
+        iridescenceThicknessRange: [180, 420],
         emissive: new THREE.Color(0xa9bfdb),
         emissiveIntensity: 0,
     });

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { hash } from "./kit";
 
@@ -34,6 +35,37 @@ export function nightGrade() {
 }`,
     );
     return THREE.CustomToneMapping;
+}
+
+/**
+ * The last print of the picture as a lens and film would give it: colours parting slightly toward the corners, where a
+ * lens is weakest, and a fine moving grain, strongest in the dark. `time` moves the grain.
+ */
+export class PrintPass extends OutputPass {
+    set time(t: number) {
+        this.grain.value = t;
+    }
+    private grain = { value: 0 };
+    constructor() {
+        super();
+        const mat = this.material as THREE.RawShaderMaterial;
+        mat.uniforms.uTime = this.grain;
+        mat.fragmentShader = mat.fragmentShader
+            .replace("uniform sampler2D tDiffuse;", "uniform sampler2D tDiffuse;\nuniform float uTime;")
+            .replace(
+                "gl_FragColor = texture2D( tDiffuse, vUv );",
+                `vec2 off = vUv - 0.5;
+off *= dot(off, off) * 0.0025;
+gl_FragColor = vec4(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b, 1.0);`,
+            )
+            .replace(
+                /\}\s*$/,
+                `vec2 g = fract((gl_FragCoord.xy + floor(uTime * 24.0) * vec2(7.13, 3.71)) * vec2(0.1031, 0.1137));
+g += dot(g, g.yx + 33.33);
+gl_FragColor.rgb += (fract((g.x + g.y) * g.x * 7.7) - 0.5) * 0.045 * (1.0 - 0.7 * gl_FragColor.g);
+}`,
+            );
+    }
 }
 
 /**

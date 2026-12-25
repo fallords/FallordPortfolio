@@ -5,7 +5,6 @@ import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { setWorldReady } from "@/lib/portraitProgress";
 import { decode } from "./motion/textfx";
@@ -17,7 +16,7 @@ import { stack } from "./world/stations/about";
 import { seals } from "./world/stations/certs";
 import { tome } from "./world/stations/writing";
 import { ARRIVE, MARK_CENTRE, PORTALS, STAGE, THROUGH, emblem, motes } from "./world/stations/contact";
-import { CutPass, nightGrade, voidBackground } from "./world/post";
+import { CutPass, PrintPass, nightGrade, voidBackground } from "./world/post";
 import { drift } from "./world/drift";
 import { CHOREO, GAP, NEAR, FLOOR, MIST, VOID, hash, smooth, noiseTexture, softTexture, Mats, BOX, Built, clamp01 } from "./world/kit";
 import "./world.css";
@@ -383,6 +382,7 @@ export default function World() {
         let next = 1; // the station the change from `from` goes to: after the end, the keep again
         let composer: EffectComposer | null = null;
         let cut: CutPass | null = null;
+        let print: PrintPass | null = null;
         if (!phone) {
             composer = new EffectComposer(renderer);
             // The buffer the scene itself is drawn into (the cut's, always this one): its edges smoothed. Not on graphics
@@ -415,7 +415,8 @@ export default function World() {
                     rt.texture.format = THREE.RGBFormat;
                     rt.texture.type = THREE.UnsignedInt101111Type;
                 }
-            composer.addPass(new OutputPass());
+            print = new PrintPass();
+            composer.addPass(print);
             // Last, on the finished picture: smooths what the buffer above cannot, bright edges and the cut between two views.
             const smooth = new FXAAPass();
             smooth.needsSwap = false; // or the two buffers would trade places every frame
@@ -426,6 +427,8 @@ export default function World() {
         // sent to the card, a little at a time, so none of it happens the moment the station first comes into view. Run
         // again whenever models or pictures have finished loading; what is ready already costs next to nothing.
         let warming = 0;
+        // The station the loop is to draw once out of sight (see rehearse), and what to call when it has.
+        let rehearsal: { k: number; done: () => void } | null = null;
         // From when the frame rate is read (adapt): not while things are being loaded and built, which is slow on any card.
         let since = performance.now() + 20000;
         const warm = async () => {
@@ -448,6 +451,9 @@ export default function World() {
                     renderer.initTexture(t);
                     await new Promise((r) => setTimeout(r, 16));
                 }
+                if (run !== warming) return;
+                // Compiled is not yet drawn: the card still finishes each shader and picture the first time it is used.
+                await new Promise<void>((done) => (rehearsal = { k: st.k, done }));
                 if (run !== warming) return;
             }
             since = performance.now() + 2000;
@@ -513,6 +519,8 @@ export default function World() {
             });
             // What hangs along each flight is strewn again, from the cameras' new places, the next time it shows.
             glides.forEach((g) => (g.placed = false));
+            // Every buffer is made again at the new size: better now, at rest, than in the first frame of the next change.
+            if (cut) rehearsal ??= { k: next, done: () => {} };
         };
         measure();
         window.addEventListener("resize", measure);
@@ -849,7 +857,8 @@ export default function World() {
                 frames++;
                 spent += gap;
             }
-            if (spent < 1000) return;
+            // Acted on only at rest: a new size makes every buffer again, which would stall a change half way.
+            if (spent < 1000 || Math.abs(target - fu) > 1e-3) return;
             const fps = (frames * 1000) / spent;
             frames = spent = 0;
             // Two slow seconds in a row, so a passing one does not blur the picture for good.
@@ -978,6 +987,49 @@ export default function World() {
                 cam.rotateZ(roll + vr);
                 cam.updateMatrixWorld();
             };
+            // Before anything below sets this frame's scene up: what it leaves behind is all set again, and drawn over. Only
+            // while the page is at rest, so it never takes time from a change.
+            if (rehearsal && Math.abs(target - fu) < 1e-3) {
+                const { k: rk, done } = rehearsal;
+                rehearsal = null;
+                from = Math.max(0, rk - 1);
+                next = rk;
+                sunFor = -1;
+                stations.forEach((st) => {
+                    st.group.visible = st.k === rk;
+                    st.group.position.copy(st.home);
+                });
+                // What only shows later (a marker, a turning page), or lies outside this view, is drawn as well.
+                const shown: (() => void)[] = [];
+                stations[rk]!.group.traverse((o) => {
+                    const { visible, frustumCulled } = o;
+                    if (visible && !frustumCulled) return;
+                    o.visible = true;
+                    o.frustumCulled = false;
+                    shown.push(() => {
+                        o.visible = visible;
+                        o.frustumCulled = frustumCulled;
+                    });
+                });
+                pose(camera, from, 0, 1);
+                pose(camB, rk, 0);
+                if (rk > 0) voidBg.draw(renderer);
+                renderer.shadowMap.autoUpdate = true;
+                if (cut && composer) {
+                    // The change to it itself, half way through.
+                    cut.progress = 0.5;
+                    cut.render(renderer, composer.renderTarget1);
+                } else {
+                    setVoid(rk > 0);
+                    sunAt(rk);
+                    lightUp(camB);
+                    renderer.render(scene, camB);
+                }
+                renderer.setRenderTarget(null);
+                shown.forEach((back) => back());
+                shadowTurn = -1; // the shadows of the station in view, drawn again with it
+                done();
+            }
             /**
              * The flight into the end, along one smooth curve through set points, slowly, with the scroll: the end
              * lies below three gates stacked high over it, so the camera goes up from the last writing station to
@@ -1221,6 +1273,7 @@ export default function World() {
             voidBg.uniforms.uProgress.value = f;
             if (cut) cut.time = time;
             (land.userData.wind as THREE.IUniform).value = time;
+            if (print) print.time = time;
             // The ground comes in from under the keep once the keep has formed.
             const keepT = stations[0] && stations[0].since >= 0 ? (moving ? time - stations[0].since : 99) : 0;
             (land.userData.reveal as THREE.IUniform).value = keepT < 3.0 ? 0 : keepT > 8.0 ? 999 : keepT < 6.0 ? ((keepT - 3.0) / 3.0) * 40 : 40 + (keepT - 6.0) * 22;

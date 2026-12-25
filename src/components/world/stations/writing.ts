@@ -54,7 +54,7 @@ export function tome(mats: Mats, seed: number, el: HTMLElement, phone: boolean):
     const pages = textPages(H, seed * 10, el.dataset.text ?? "", LEAVES * 2 + 1);
     const paper = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 1, bumpMap: mats.cloth, bumpScale: 0.4 });
     const ours: Record<string, THREE.Material> = {
-        Leather: new THREE.MeshStandardMaterial({ color: seed === 2 ? 0x26362c : 0x4a2527, roughness: 0.85, bumpMap: mats.cloth, bumpScale: 1.5 }),
+        Leather: new THREE.MeshPhysicalMaterial({ color: seed === 2 ? 0x26362c : 0x4a2527, roughness: 0.85, sheen: 0.7, sheenColor: 0xc08a5a, sheenRoughness: 0.45, bumpMap: mats.cloth, bumpScale: 1.5 }),
         Brass: new THREE.MeshStandardMaterial({ color: seed === 2 ? 0x55595e : 0x8a6a3a, roughness: 0.45, metalness: 0.55 }),
         PaperL: paper(titlePage(H, seed, el.dataset)),
         PaperR: paper(pages[LEAVES * 2]!),
