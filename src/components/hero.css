@@ -213,7 +213,6 @@
   from {
     opacity: 0;
     translate: 0 1.25rem;
-    filter: blur(6px);
   }
 }
 

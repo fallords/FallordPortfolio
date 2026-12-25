@@ -100,6 +100,7 @@ export function stack(mats: Mats, phone: boolean): Built {
     const leds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.014, 0.014), new THREE.MeshBasicMaterial(), LEDS);
     const m = new THREE.Matrix4();
     for (let i = 0; i < LEDS; i++) leds.setMatrixAt(i, m.makeTranslation((Math.floor(i / 8) - 1) * 0.72 - 0.245 + (i % 8) * 0.07, 0.05, (D - 0.2) / 2 + 0.004));
+    leds.setColorAt(0, new THREE.Color()); // there from the start: colours added later mean another shader, built mid-flight
     layers[2]!.add(leds);
 
     // 3: the network. Four rows of nodes standing over dark glass, every one joined to the next row's, signals crossing.

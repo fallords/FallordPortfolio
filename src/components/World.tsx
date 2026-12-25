@@ -441,7 +441,11 @@ export default function World() {
                 // Compiled for what it will be drawn into: the post passes' buffer, or a phone's screen itself.
                 renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
                 const ready = renderer.compileAsync(st.group, camera, scene);
+                // And what drifts along the flight on from it.
+                const way = glideOf(st.k)?.way.group;
+                const wayReady = way && renderer.compileAsync(way, camera, scene);
                 renderer.setRenderTarget(null);
+                await wayReady;
                 await ready;
                 const maps = new Set<THREE.Texture>();
                 st.group.traverse((o) => {
@@ -1014,6 +1018,7 @@ export default function World() {
                     st.group.visible = st.k === rk;
                     st.group.position.copy(st.home);
                 });
+                for (const gl of glides) gl.way.group.visible = gl.k === rk;
                 // What only shows later (a marker, a turning page), or lies outside this view, is drawn as well.
                 const shown: (() => void)[] = [];
                 stations[rk]!.group.traverse((o) => {

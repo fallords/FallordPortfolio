@@ -1042,3 +1042,25 @@ html[data-flight] :is(.w-text, .w-callout) {
     min-width: 3.5rem;
   }
 }
+
+/* A blur costs a phone a buffer of its own for every line, every frame: there things only fade and rise. */
+@media (max-width: 1023px), (pointer: coarse) {
+  html[data-js]:not([data-flat]) .w-text > * {
+    filter: none;
+  }
+
+  html[data-stage] .action {
+    backdrop-filter: none;
+  }
+
+  .explore[open] .explore-body > * {
+    animation-name: explore-rise-plain;
+  }
+}
+
+@keyframes explore-rise-plain {
+  from {
+    opacity: 0;
+    translate: 0 0.9rem;
+  }
+}
