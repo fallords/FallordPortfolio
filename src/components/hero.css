@@ -93,7 +93,7 @@
  * On a phone or a tablet held upright the manifesto would cover the world: the name at the left, and at the right one
  * "Menu" button that opens the way round over the whole screen in large type, the rows rising in one after another.
  */
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-height: 500px) {
   .hud-tr {
     width: auto;
     gap: 0;
@@ -105,18 +105,31 @@
     display: none;
   }
 
+  /* A shade behind the name, past the keep: a frame or a stone may pass under it. */
+  html[data-void] .hud-tl::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 7rem;
+    background: linear-gradient(rgb(13 18 28 / 0.8), transparent);
+    pointer-events: none;
+  }
+
+  /* Down in the right corner of the bar (world.css), where a thumb rests. */
   .hud-menu {
-    position: relative;
+    position: fixed;
+    right: max(0.75rem, env(safe-area-inset-right));
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
     z-index: 2;
     display: inline-flex;
     min-width: 5.5rem;
-    min-height: 2.75rem;
+    min-height: 3rem;
     align-items: center;
     justify-content: center;
     border: 1px solid rgb(255 255 255 / 0.35);
     color: var(--fg);
     background: rgb(18 24 34 / 0.25);
-    backdrop-filter: blur(6px);
     transition:
       background-color 200ms ease,
       border-color 200ms ease;
@@ -132,10 +145,10 @@
     inset: 0;
     z-index: 1;
     display: grid;
-    align-content: center;
-    padding: 6rem 1.75rem 4rem;
-    background: rgb(13 17 25 / 0.82);
-    backdrop-filter: blur(14px);
+    align-content: safe end;
+    padding: 2rem max(1.75rem, env(safe-area-inset-right)) calc(5.5rem + env(safe-area-inset-bottom)) max(1.75rem, env(safe-area-inset-left));
+    overflow-y: auto;
+    background: rgb(13 17 25 / 0.92);
     opacity: 0;
     visibility: hidden;
     transition:
@@ -150,16 +163,25 @@
   }
 
   .hud-nav ul {
-    gap: 0.25rem;
-    justify-items: start;
+    gap: 0;
   }
 
   .hud-nav a {
+    width: 100%;
     min-height: 3.5rem;
+    border-top: 1px solid var(--rule);
     gap: 1rem;
     font-size: clamp(1.375rem, 6.5vw, 2rem);
     letter-spacing: -0.02em;
     color: var(--fg);
+  }
+
+  /* Where you are now. */
+  .hud-nav a[aria-current]::after {
+    content: "●";
+    margin-left: auto;
+    font-size: 0.625rem;
+    color: var(--accent);
   }
 
   .hud-num {
@@ -171,6 +193,19 @@
   .hud-nav[data-open] li {
     animation: hud-row 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
     animation-delay: calc(80ms + var(--i, 0) * 70ms);
+  }
+}
+
+/* A phone on its side: the list in two columns, and past the keep the name gives its place up to the words. */
+@media (max-height: 500px) {
+  .hud-nav ul {
+    grid-template: repeat(3, auto) / 1fr 1fr;
+    grid-auto-flow: column;
+    column-gap: 2rem;
+  }
+
+  html[data-void] .hud-tl {
+    display: none;
   }
 }
 

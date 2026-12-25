@@ -211,6 +211,13 @@ button:not(:disabled),
     text-transform: uppercase;
   }
 
+  /* A step larger than on a desk: a phone is read at arm's length and on the move. */
+  @media (max-width: 899px), (max-height: 500px) {
+    .label {
+      font-size: 0.75rem;
+    }
+  }
+
   /* Buttons inside a readout read out too (the browser gives them no text-transform of their own). */
   .label :is(button, kbd) {
     text-transform: inherit;
@@ -784,6 +791,8 @@ html[data-intro="leaving"] .intro-fill {
 @media (max-width: 1180px) {
   .veil-page > .veil-back {
     position: absolute;
+    padding-block: 0.875rem; /* a finger tall, the words where they were */
+    margin-top: -0.875rem;
   }
 
   .veil-page > .veil-frame {

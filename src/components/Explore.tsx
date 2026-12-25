@@ -32,7 +32,7 @@ function hover(target: EventTarget) {
     if (name && (name.textContent ?? "").length <= 60) decode(name, 700, 0.3);
 }
 
-export default function Explore({ title, label = "Click to explore", children }: { title: string; label?: string; children: ReactNode }) {
+export default function Explore({ title, label, children }: { title: string; label?: string; children: ReactNode }) {
     const dialog = useRef<HTMLDialogElement>(null);
     return (
         <>
@@ -47,7 +47,13 @@ export default function Explore({ title, label = "Click to explore", children }:
                     enter(d.querySelector<HTMLElement>(".explore-body")!);
                 }}
             >
-                {label} <span aria-hidden="true">+</span>
+                {label ?? (
+                    <>
+                        <span className="by-mouse">Click to explore</span>
+                        <span className="by-touch">Tap for details</span>
+                    </>
+                )}{" "}
+                <span aria-hidden="true">+</span>
             </button>
             <dialog
                 ref={dialog}

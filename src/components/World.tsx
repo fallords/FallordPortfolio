@@ -153,6 +153,8 @@ const OWN = "dialog, [role='dialog'], input, textarea, select, a, button, label"
 export default function World() {
     const ref = useRef<HTMLDivElement>(null);
     const hud = useRef<HTMLDivElement>(null);
+    /** One piece on (1) or back (-1) along the path: the arrows in a phone's bar. Set once the world runs. */
+    const step = useRef<(d: 1 | -1) => void>(() => {});
     const sound = useRef<Sound | null>(null);
     const [soundOn, setSoundOn] = useState(false);
     const [dead, setDead] = useState(false);
@@ -601,6 +603,19 @@ export default function World() {
             else return;
             e.preventDefault();
             sv = 0;
+            lastInput = performance.now() - 1000;
+        };
+        // The arrows of a phone's bar: like the keys, but stopping at every piece of a station that shows several.
+        step.current = (d) => {
+            const k0 = Math.floor(target + 1e-6);
+            const u = target - k0;
+            const own = pieceStep(wrap(k0));
+            const to = own ? (Math.round(u / own) + d) * own : -1;
+            if (to > -1e-6 && to < CHOREO + 1e-6) target = k0 + to;
+            else if (d > 0) target = k0 + 1;
+            else target = u > 0.02 ? k0 : k0 - 1 + (pieceStep(wrap(k0 - 1)) ? CHOREO : 0);
+            sv = 0;
+            lastDir = d;
             lastInput = performance.now() - 1000;
         };
         // Links to a part of the page take the path there instead of jumping.
@@ -1473,7 +1488,8 @@ export default function World() {
                 <div className="w-hud-bl">
                     <p aria-hidden="true" data-corner className="label text-[var(--fg)]" />
                     <p aria-hidden="true" className="label w-hint">
-                        Scroll down to discover
+                        <span className="by-mouse">Scroll down to discover</span>
+                        <span className="by-touch">Swipe up to explore</span>
                     </p>
                     <button type="button" className="w-sound label" aria-pressed={soundOn} onClick={toggleSound}>
                         <span aria-hidden="true" className="w-sound-bars" data-on={soundOn || undefined}>
@@ -1481,12 +1497,14 @@ export default function World() {
                             <span />
                             <span />
                         </span>
-                        Sound: {soundOn ? "On" : "Off"}
+                        <span className="w-sound-word">Sound: {soundOn ? "On" : "Off"}</span>
                     </button>
                 </div>
-                <div aria-hidden="true" className="w-hud-br">
-                    <p data-count className="label tabular-nums" />
-                    <span data-line className="w-line" />
+                <div className="w-hud-br">
+                    <button type="button" className="w-step" data-dir="up" aria-label="Back" onClick={() => step.current(-1)} />
+                    <p aria-hidden="true" data-count className="label tabular-nums" />
+                    <span aria-hidden="true" data-line className="w-line" />
+                    <button type="button" className="w-step" data-dir="down" aria-label="Next" onClick={() => step.current(1)} />
                 </div>
             </div>
         </>

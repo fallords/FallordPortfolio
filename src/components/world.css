@@ -104,8 +104,8 @@ html[data-stage] .w-text {
   /* On a phone or a tablet: more room at the sides and over the corners below, and a deeper shade behind the words. */
   html[data-stage] .w-text {
     right: 1.5rem;
-    bottom: 6.75rem;
-    left: 1.5rem;
+    bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    left: max(1.5rem, env(safe-area-inset-left)); /* clear of the notch on a phone on its side */
     width: auto; /* between the two edges: a set width of 100% would push it past the right one */
   }
 
@@ -114,7 +114,7 @@ html[data-stage] .w-text {
     position: absolute;
     z-index: -1;
     inset: -6rem -1.5rem -7rem;
-    background: linear-gradient(to top, rgb(18 24 34 / 0.72) 40%, rgb(18 24 34 / 0.3) 75%, transparent);
+    background: linear-gradient(to top, rgb(13 18 28 / 0.88) 45%, rgb(13 18 28 / 0.6) 72%, transparent);
     opacity: 0;
     transition: opacity 500ms ease;
   }
@@ -340,10 +340,160 @@ html[data-js]:not([data-flat]) [data-active] .w-text > * {
   transform-origin: left;
 }
 
-/* On a phone the station's name is already over its words: the corner keeps only the way on and the sound. */
-@media (max-width: 899px) {
-  .w-hud-bl [data-corner] {
+.w-step {
+  display: none;
+}
+
+/* The same words for a mouse and for a finger: only the ones that fit are there. */
+.by-touch {
+  display: none;
+}
+
+@media (hover: none) {
+  .by-mouse {
     display: none;
+  }
+
+  .by-touch {
+    display: inline;
+  }
+}
+
+/*
+ * On a phone or a tablet the corners become one bar along the foot of the screen, within reach of a thumb: the sound at
+ * the left, the way back and on with the count between them in the middle, and the menu at the right (hero.css). The
+ * station's name is already over its words, and how to move is said only over the keep.
+ */
+@media (max-width: 899px), (max-height: 500px) {
+  .w-hud {
+    height: calc(4rem + env(safe-area-inset-bottom));
+    border-top: 1px solid rgb(255 255 255 / 0.14);
+    background: rgb(13 18 28 / 0.78);
+  }
+
+  .w-hud-bl,
+  .w-hud-br {
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+
+  .w-hud-bl {
+    left: max(0.75rem, env(safe-area-inset-left));
+  }
+
+  .w-hud-bl [data-corner],
+  html[data-void] .w-hint {
+    display: none;
+  }
+
+  .w-hint {
+    position: fixed;
+    right: 0;
+    bottom: calc(5rem + env(safe-area-inset-bottom));
+    left: 0;
+    color: var(--fg);
+    text-align: center;
+  }
+
+  .w-hint::after {
+    content: " ↑";
+  }
+
+  .w-hud .w-sound {
+    min-width: 3rem;
+    min-height: 3rem;
+    justify-content: center;
+  }
+
+  .w-hud .w-sound-bars {
+    position: relative;
+    height: 1rem;
+    gap: 3px;
+  }
+
+  /* With no word beside them the bars have to say "off" themselves: standing still, struck through. */
+  .w-sound-bars:not([data-on]) > span {
+    height: 60%;
+  }
+
+  .w-sound-bars:not([data-on]) > span:nth-child(2) {
+    height: 100%;
+  }
+
+  .w-sound-bars:not([data-on])::after {
+    content: "";
+    position: absolute;
+    inset: 50% -0.3rem auto;
+    height: 1.5px;
+    background: #fff;
+    rotate: -45deg;
+  }
+
+  .w-sound-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .w-hud-br {
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .w-hud-br [data-count] {
+    min-width: 4.5rem;
+    text-align: center;
+  }
+
+  .w-line {
+    position: fixed;
+    right: 0;
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    left: 0;
+    width: auto;
+  }
+
+  .w-step {
+    position: relative;
+    display: block;
+    width: 3rem;
+    height: 3rem;
+    pointer-events: auto;
+    color: #fff;
+  }
+
+  .w-step::before {
+    content: "";
+    position: absolute;
+    inset: 1.125rem;
+    border: solid currentColor;
+    border-width: 1.5px 0 0 1.5px;
+    translate: 0 0.15rem;
+    rotate: 45deg;
+  }
+
+  .w-step[data-dir="down"]::before {
+    translate: 0 -0.15rem;
+    rotate: 225deg;
+  }
+
+  :is(.w-step, .w-sound, .hud-menu, .explore-open, .action):active {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .action[data-solid]:active {
+    background: rgb(255 255 255 / 0.8);
+  }
+
+  .w-step:focus-visible {
+    outline: 1px solid #fff;
+    outline-offset: -4px;
   }
 }
 
@@ -479,6 +629,51 @@ html:not([data-stage]) .w-hud {
 /* The line beside the button keeps clear of it. */
 .explore-close + * {
   padding-right: 5.5rem;
+}
+
+/* On a phone the panel is a sheet from the foot of the screen, its way out always in view under the thumb. */
+@media (max-width: 899px), (max-height: 500px) {
+  .explore {
+    width: 100%;
+    max-width: none;
+    max-height: 88svh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    background: rgb(17 22 33);
+    overscroll-behavior: contain;
+  }
+
+  .explore::backdrop {
+    backdrop-filter: none;
+    background: rgb(13 17 25 / 0.7);
+  }
+
+  .explore-body {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+
+  html .explore .explore-body .explore-close {
+    position: sticky;
+    right: auto;
+    top: auto;
+    bottom: 0;
+    z-index: 1;
+    order: 1;
+    flex: none;
+    min-height: 3.5rem;
+    margin: 2rem -1.5rem 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    gap: 0.5rem;
+    border-top: 1px solid var(--rule-strong);
+    background: rgb(17 22 33);
+    color: var(--fg);
+  }
+
+  .explore .explore-close + * {
+    padding-right: 0;
+  }
 }
 
 .explore-close:hover,
@@ -740,7 +935,7 @@ html[data-stage] .w-kicker::before {
   letter-spacing: 0.04em;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-height: 500px) {
   .w-callout {
     display: none;
   }
@@ -776,7 +971,7 @@ html[data-flight] :is(.w-text, .w-callout) {
 
 /* On a phone or a tablet every link and button among a station's words is a full finger wide and tall (44px), and
    the actions share the row, each as wide as it can be. */
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-height: 500px) {
   html[data-stage] .w-text :is(a, button) {
     display: inline-flex;
     min-width: 2.75rem;
@@ -803,6 +998,7 @@ html[data-flight] :is(.w-text, .w-callout) {
   }
 
   html[data-stage] .w-actions .explore-open {
+    white-space: nowrap;
     border: 1px solid rgb(255 255 255 / 0.3);
   }
 
@@ -812,6 +1008,37 @@ html[data-flight] :is(.w-text, .w-callout) {
 
   .w-lead {
     margin-top: 0.75rem;
+  }
+}
+
+/* A wide phone on its side keeps the words beside the piece, as on a desk, but clear of the bar. */
+@media (min-width: 900px) and (max-height: 500px) {
+  html[data-stage] .w-text {
+    top: calc(50% - 2rem);
+    width: 42vw;
+  }
+
+  .w-title {
+    font-size: 1.375rem;
+  }
+
+  .w-lead {
     font-size: 0.875rem;
+  }
+
+  html[data-stage] .w-text > * {
+    margin-top: 0.625rem;
+  }
+}
+
+/* The narrowest phones: the count gives up its spare room, so the arrows keep clear of the menu button. */
+@media (max-width: 359px) {
+  .w-hud-br {
+    justify-content: flex-start;
+    padding-left: 3.5rem;
+  }
+
+  .w-hud-br [data-count] {
+    min-width: 3.5rem;
   }
 }
