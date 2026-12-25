@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { EMBER, FLOOR, Mats, Built, dwell, glowSprite, hash } from "../kit";
+import { EMBER, FLOOR, Mats, Built, dwell, glowSprite, hash, litMist } from "../kit";
 import { dais } from "../dais";
 import { gapLight, hewnMaterial, lay } from "../masonry";
 
@@ -166,7 +166,8 @@ export function stair(mats: Mats, count: number, el: HTMLElement, phone: boolean
     // One light for the lantern in front: it stands where they come to rest.
     const light = new THREE.PointLight(EMBER, 0, 4.5, 2);
     light.position.set(0.4, REST + 1, 1.85);
-    group.add(light);
+    const mist = litMist(mats, [light.position.toArray()], 2.2);
+    group.add(light, mist.points);
 
     let c = 0;
     let over = false;
@@ -196,6 +197,7 @@ export function stair(mats: Mats, count: number, el: HTMLElement, phone: boolean
                 (glow.material as THREE.SpriteMaterial).opacity = 0.75 * lit * flicker;
             });
             light.intensity = front * (1.9 + flare * 1.6) * flicker;
+            mist.tick(time, front * (0.35 + flare * 0.15) * flicker);
         },
     };
 }

@@ -312,6 +312,64 @@ export function glowSprite(mats: Mats, color: number, size: number, opacity: num
     return s;
 }
 
+/**
+ * Mist lit by the flames in it: one drifting, uneven puff of light round each place, in one draw call. It stands in for
+ * light scattered through real fog, which an integrated graphics chip cannot march through. tick(now, opacity).
+ */
+export function litMist(mats: Mats, at: number[][], size: number) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(at.flat(), 3));
+    const mat = new THREE.PointsMaterial({ color: EMBER, size, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const uniforms = { uTime: { value: 0 }, tNoise: { value: mats.stone.bumpMap } };
+    mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying float vSeed;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSeed = float(gl_VertexID) * 0.37;");
+        shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tNoise;\nvarying float vSeed;")
+            .replace(
+                "#include <map_particle_fragment>",
+                `vec2 puff = gl_PointCoord * 2.0 - 1.0;
+float near = max(0.0, 1.0 - length(puff * vec2(1.0, 1.25)));
+vec2 drift = gl_PointCoord * vec2(0.22, 0.34) + vSeed;
+float wisps = texture2D(tNoise, drift + uTime * vec2(-0.012, 0.004)).r + texture2D(tNoise, drift * 1.9 + uTime * vec2(-0.02, 0.011)).r;
+diffuseColor.a *= near * near * (0.25 + 1.5 * wisps * wisps);`,
+            );
+    };
+    mat.customProgramCacheKey = () => "lit-mist";
+    return {
+        points: new THREE.Points(geo, mat),
+        tick: (now: number, opacity: number) => {
+            uniforms.uTime.value = now;
+            mat.opacity = opacity;
+        },
+    };
+}
+
+/**
+ * Light coming through something thin, as cloth or paper: what falls on its far side shows on this one, in a colour
+ * deepened by the stuff itself. For a double-sided MeshStandardMaterial's onBeforeCompile; `much` is how thin it is.
+ */
+export function letThrough(shader: { fragmentShader: string }, much: number) {
+    shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+vec3 through = vec3(0.0);
+#if NUM_DIR_LIGHTS > 0
+for (int i = 0; i < NUM_DIR_LIGHTS; i++) through += directionalLights[i].color * max(0.0, dot(-normal, directionalLights[i].direction));
+#endif
+#if NUM_POINT_LIGHTS > 0
+for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+    vec3 toLamp = pointLights[i].position + vViewPosition;
+    float far = length(toLamp);
+    through += pointLights[i].color * getDistanceAttenuation(far, pointLights[i].distance, pointLights[i].decay) * max(0.0, dot(-normal, toLamp / far));
+}
+#endif
+reflectedLight.directDiffuse += through * RECIPROCAL_PI * diffuseColor.rgb * sqrt(diffuseColor.rgb) * ${much.toFixed(2)};`,
+    );
+}
+
 /** Random triangles of hairline drawn round the keep while it is being drawn, as igloo's survey lines. */
 export function plexus(n: number, seed: number) {
     const pts: number[] = [];

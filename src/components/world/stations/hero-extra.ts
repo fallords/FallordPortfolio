@@ -550,7 +550,7 @@ export function keepStone(mat: THREE.MeshStandardMaterial) {
     mat.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vKeep;\nvarying vec3 vKN;\nvarying vec3 vBox;\nvarying vec3 vLN;\nvarying float vTone;")
+            .replace("#include <common>", "#include <common>\nvarying vec3 vKeep;\nvarying vec3 vKN;\nvarying vec3 vBox;\nvarying vec3 vLN;\nvarying float vTone;\nattribute vec4 aFrontLight;\nattribute vec4 aBackLight;\nvarying float vOpen;")
             .replace(
                 "#include <uv_vertex>",
                 // By the block's index, not its place, so the grain stays put on a block that lifts or flies.
@@ -568,6 +568,10 @@ vRoughnessMapUv += jit;
                 `#include <begin_vertex>
 vBox = position;
 vLN = objectNormal;
+// The sky left open to this corner by the rest of the keep (shutIn).
+vec4 open4 = position.z > 0.0 ? aFrontLight : aBackLight;
+vec2 open2 = position.y > 0.0 ? open4.zw : open4.xy;
+vOpen = position.x > 0.0 ? open2.y : open2.x;
 // Each block its own tone, a little paler or darker: enough to read as stone, not a checkerboard.
 vTone = 0.88 + 0.2 * fract(float(gl_InstanceID) * 0.7548777 + 0.31);
 vKeep = (instanceMatrix * vec4(transformed, 1.0)).xyz;
@@ -584,6 +588,7 @@ varying vec3 vKN;
 varying vec3 vBox;
 varying vec3 vLN;
 varying float vTone;
+varying float vOpen;
 ${TRI}${FORM}`,
             )
             .replace(
@@ -614,12 +619,16 @@ vec3 ab = abs(vBox) * 2.0;
 float mid = ab.x + ab.y + ab.z - max(ab.x, max(ab.y, ab.z)) - min(ab.x, min(ab.y, ab.z));
 float seam = smoothstep(0.72, 0.98, mid);
 diffuseColor.rgb *= vTone * vec3(0.95, 0.98, 1.04);
+// Hollows between tower and wall: nearly all the sky's light goes, and some of the moon's.
+float open = clamp(vOpen, 0.0, 1.0);
+diffuseColor.rgb *= mix(0.25, 1.0, open);
 // Shut-in light: darker into the joints, under each block's own lower half and down the keep's lower courses.
 diffuseColor.rgb *= (1.0 - seam * 0.5) * mix(0.62, 1.0, smoothstep(-0.5, 0.15, vBox.y)) * mix(0.7, 1.0, smoothstep(${F}, ${F} + 1.2, vKeep.y));
 // Frost: a thin rime in the joints, snow on the faces turned to the sky.
 float speck = 0.6 + 0.4 * sin(vKeep.x * 41.0 + vKeep.y * 23.0 + vKeep.z * 37.0);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.9), smoothstep(0.9, 1.0, mid) * 0.1 * speck + smoothstep(0.6, 0.9, vKN.y) * 0.6 * exposed);`,
             )
+            .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= open;\nreflectedLight.indirectSpecular *= open;")
             .replace(
                 "#include <emissivemap_fragment>",
                 `#include <emissivemap_fragment>

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { hash } from "../kit";
+import { letThrough, hash } from "../kit";
 
 /*
  * What the open book is made of besides its meshes: its pages, set as a printed piece is (the title page, then the
@@ -141,6 +141,7 @@ export function leafMaterial(front: THREE.Texture, back: THREE.Texture, bump: TH
     const mat = new THREE.MeshStandardMaterial({ map: front, roughness: 1, bumpMap: bump, bumpScale: 0.4, side: THREE.DoubleSide });
     mat.userData.back = back; // where World.tsx finds it to send it to the card ahead of time
     mat.onBeforeCompile = (sh) => {
+        letThrough(sh, 1.5); // the candle shows through a page as it turns
         sh.uniforms.tBack = { value: back };
         sh.fragmentShader =
             "uniform sampler2D tBack;\n" +

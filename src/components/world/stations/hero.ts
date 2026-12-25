@@ -154,6 +154,76 @@ function lifting(a: Assembly, pieces: Piece[]) {
 }
 
 /**
+ * How much of the sky the keep itself shuts out from each block: worked out once here, by rays over the blocks' own
+ * heights, and kept as the light left (1 open, 0 shut in) at the corners of a block's front and back, which keepStone
+ * blends across it. The corners between tower and wall, and the feet of the walls, so stay dark at no cost to a frame.
+ */
+function shutIn(pieces: Piece[], geo: THREE.BufferGeometry) {
+    const CELL = 0.03;
+    const N = 128;
+    const cell = (v: number) => Math.min(N - 1, Math.max(0, Math.floor(v / CELL + N / 2)));
+    // Each cell of the plan: how high it stands from the ground, and what hangs over it (a battlement, the gate's arch).
+    const top = new Float32Array(N * N).fill(FLOOR);
+    const lo = new Float32Array(N * N).fill(1e9);
+    const hi = new Float32Array(N * N).fill(-1e9);
+    for (const b of [...pieces].sort((p, q) => p.y - p.h / 2 - (q.y - q.h / 2))) {
+        const c = Math.cos(b.ry ?? 0);
+        const s = Math.sin(b.ry ?? 0);
+        const nx = Math.ceil(b.w / 0.02);
+        const nz = Math.ceil(b.d / 0.02);
+        for (let i = 0; i <= nx; i++)
+            for (let j = 0; j <= nz; j++) {
+                const u = (i / nx - 0.5) * b.w;
+                const v = (j / nz - 0.5) * b.d;
+                const k = cell(b.z - u * s + v * c) * N + cell(b.x + u * c + v * s);
+                if (b.y - b.h / 2 < top[k]! + 0.04) top[k] = Math.max(top[k]!, b.y + b.h / 2);
+                else {
+                    lo[k] = Math.min(lo[k]!, b.y - b.h / 2);
+                    hi[k] = Math.max(hi[k]!, b.y + b.h / 2);
+                }
+            }
+    }
+    const rays: number[][] = []; // sideways, up, out, and how much each counts
+    for (const el of [0.15, 0.55, 1])
+        for (let a = -3; a <= 3; a++) {
+            const o = Math.cos(el) * Math.cos(a * 0.42);
+            rays.push([Math.cos(el) * Math.sin(a * 0.42), Math.sin(el), o, o]);
+        }
+    const all = rays.reduce((sum, r) => sum + r[3]!, 0);
+    const steps = [0.03, 0.06, 0.1, 0.15, 0.22, 0.32, 0.45, 0.62, 0.85];
+    const light = [new Float32Array(pieces.length * 4), new Float32Array(pieces.length * 4)];
+    pieces.forEach((b, i) => {
+        const c = Math.cos(b.ry ?? 0);
+        const s = Math.sin(b.ry ?? 0);
+        for (let k = 0; k < 8; k++) {
+            const side = k < 4 ? 1 : -1;
+            const u = (k & 1 ? 0.5 : -0.5) * b.w;
+            const v = side * (b.d / 2 + 0.03);
+            const x = b.x + u * c + v * s;
+            const y = b.y + (k & 2 ? 0.5 : -0.5) * b.h;
+            const z = b.z - u * s + v * c;
+            let shut = 0;
+            for (const [across, up, out, counts] of rays) {
+                const dx = across! * c + out! * side * s;
+                const dz = -across! * s + out! * side * c;
+                for (const d of steps) {
+                    const at = cell(z + dz * d) * N + cell(x + dx * d);
+                    const h = y + up! * d;
+                    if (h < top[at]! || (h > lo[at]! && h < hi[at]!)) {
+                        shut += counts! * (1 - d); // what stands farther off shuts out less
+                        break;
+                    }
+                }
+            }
+            light[k >> 2]![i * 4 + (k & 3)] = 1 - shut / all;
+        }
+    });
+    geo.setAttribute("aFrontLight", new THREE.InstancedBufferAttribute(light[0]!, 4));
+    geo.setAttribute("aBackLight", new THREE.InstancedBufferAttribute(light[1]!, 4));
+    return geo;
+}
+
+/**
  * The keep: a square tower in the middle, four round towers at the corners, curtain walls between, all laid in
  * courses. It opens as igloo's igloo does: a net of survey lines spreading over the mist and the keep's outline drawn
  * in, the stone forming from the top down behind a lit edge with its seams glowing, the lines going as it sets; the
@@ -219,7 +289,7 @@ export function castle(mats: Mats, phone = false): Built {
     mat.emissive = new THREE.Color(0xdfe8ff);
     mat.emissiveIntensity = 0;
     const look = keepStone(mat);
-    const lifted = lifting(assemble(placed, mat, 1, true, SQUARED), placed);
+    const lifted = lifting(assemble(placed, mat, 1, true, shutIn(placed, SQUARED.clone())), placed);
     const stone = lifted.assembly;
     // Drawn in bigger blocks than it is built of: the small ones' edges would fill in solid white.
     const lines = outlineOf(P(lay(KEEP.mh, KEEP.mw)));

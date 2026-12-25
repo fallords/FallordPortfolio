@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FLOOR, EMBER, Mats, Built, glowSprite, clamp01, smooth } from "../kit";
+import { FLOOR, EMBER, Mats, Built, glowSprite, litMist, clamp01, smooth } from "../kit";
 import { dais } from "../dais";
 import { desk, gapLight, hewnMaterial } from "../masonry";
 import { titlePage, textPages, edgeTexture, leafMaterial, bendPage, PAGE_N, PAGE_M } from "./writing-extra";
@@ -82,7 +82,8 @@ export function tome(mats: Mats, seed: number, el: HTMLElement, phone: boolean):
     flame.position.set(CX, CY, CZ);
     halo.position.copy(flame.position);
     lamp.position.copy(flame.position);
-    candle.add(flame, halo);
+    const mist = litMist(mats, [[CX, CY, CZ]], 1.3);
+    candle.add(flame, halo, mist.points);
     group.add(candle, lamp);
 
     load()
@@ -147,6 +148,7 @@ export function tome(mats: Mats, seed: number, el: HTMLElement, phone: boolean):
             const f = 1 + Math.sin(time * 12 + seed) * 0.08 + Math.sin(time * 19.3) * 0.04 + Math.sin(time * 3.1) * 0.05;
             lamp.intensity = candle.visible ? 2 * f : 0;
             halo.scale.setScalar(0.45 * f);
+            mist.tick(time, 0.18 * f);
             flame.scale.set(0.9 + f * 0.1, 2.4 * f, 0.9 + f * 0.1);
             flame.position.x = CX + Math.sin(time * 2.3) * 0.006;
         },

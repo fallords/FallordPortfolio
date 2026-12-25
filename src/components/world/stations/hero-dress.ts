@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { EMBER, FLOOR, clamp01, type Mats } from "../kit";
+import { EMBER, FLOOR, clamp01, letThrough, litMist, type Mats } from "../kit";
 import { FORM, WIND, smokeFrom, standing, type Shared } from "./hero-extra";
 import places from "./hero-places.json";
 
@@ -118,6 +118,7 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
     for (let i = 0; i < fp.count; i++) fp.setY(i, fp.getY(i) * (1 - (fp.getX(i) / 0.46) * 0.85));
     const flagMat = new THREE.MeshStandardMaterial({ color: 0x7c2b2a, roughness: 0.95, side: THREE.DoubleSide });
     flagMat.onBeforeCompile = (shader) => {
+        letThrough(shader, 3);
         shader.uniforms.uTime = time;
         shader.vertexShader = shader.vertexShader
             .replace("#include <common>", "#include <common>\nuniform float uTime;")
@@ -126,7 +127,8 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
     const flag = new THREE.Mesh(flagGeo, flagMat);
     flag.position.y = 3.7;
     const glow = glows(mats, [[0, 0.3, 1.32]]);
-    group.add(flag, glow);
+    const mist = litMist(mats, [[0, 0.35, 1.36]], 2);
+    group.add(flag, glow, mist.points);
     loadDressing().then(
         (set) => {
             const add = (name: string, m: THREE.Material, x = 0, z = 0, geo = geoOf(set, name)) => {
@@ -168,6 +170,7 @@ export function keepDress(mats: Mats, phone: boolean, form: THREE.IUniform, corn
             panes.visible = lit > 0;
             panes.color.setScalar(lit * fire(phone) * (0.94 + 0.06 * Math.sin(now * 7.3) * Math.sin(now * 3.1)));
             glow.material.opacity = lit * 0.5;
+            mist.tick(now, lit * 0.5);
             flag.visible = t > 4.4;
             flag.scale.x = Math.max(0.01, clamp01((t - 4.4) / 0.8));
             flag.rotation.y = -Math.atan2(WIND.y, WIND.x) - spin;
@@ -247,9 +250,11 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
         const s = Math.sin(a[3]!);
         return [a[0]! + x * c + z * s, a[1]! + y, a[2]! - x * s + z * c];
     };
-    const glow = glows(mats, [...places.houses.map((a) => out(a, 0, 0.23, 0.36)), ...places.posts.map((a) => out(a, 0.09, 0.31, 0))]);
+    const fires = [...places.houses.map((a) => out(a, 0, 0.23, 0.36)), ...places.posts.map((a) => out(a, 0.09, 0.31, 0))];
+    const glow = glows(mats, fires);
+    const mist = litMist(mats, fires, 2.4);
     const smoke = smokeFrom(mats, places.houses.map((a) => [...out(a, 0.22, 0.9, -0.08), 0.4]), 10);
-    group.add(glow, smoke.points);
+    group.add(glow, mist.points, smoke.points);
     return {
         group,
         /** t: seconds since the keep was first shown; the fires are lit after the ground has come in. */
@@ -258,6 +263,7 @@ export function settlement(mats: Mats, phone: boolean, shared: Shared) {
             panes.visible = lit > 0;
             panes.color.setScalar(lit * fire(phone) * (0.95 + 0.05 * Math.sin(now * 6.1) * Math.sin(now * 2.7)));
             glow.material.opacity = lit * 0.55;
+            mist.tick(now, lit * 0.5);
             smoke.tick(now, lit);
         },
     };
